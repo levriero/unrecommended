@@ -1,0 +1,437 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?playlist_id=UULF_BzFbxG2za3bp5NRRRXJSw"/>
+ <id>yt:playlist:UULF_BzFbxG2za3bp5NRRRXJSw</id>
+ <yt:playlistId>UULF_BzFbxG2za3bp5NRRRXJSw</yt:playlistId>
+ <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+ <title>Videos</title>
+ <author>
+  <name>justforfunc: Programming in Go</name>
+  <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+ </author>
+ <published>2021-10-13T07:10:08+00:00</published>
+ <entry>
+  <id>yt:video:1BL7yrV1BBQ</id>
+  <yt:videoId>1BL7yrV1BBQ</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>Containerize your developer experience (Dockercon EU 2015)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=1BL7yrV1BBQ"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2020-05-06T23:23:20+00:00</published>
+  <updated>2025-08-07T04:43:37+00:00</updated>
+  <media:group>
+   <media:title>Containerize your developer experience (Dockercon EU 2015)</media:title>
+   <media:content url="https://www.youtube.com/v/1BL7yrV1BBQ?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/1BL7yrV1BBQ/hqdefault.jpg" width="480" height="360"/>
+   <media:description>This talk covers a range of situations where containers can improve the developer experience by providing a repeatable and consistent environment. This includes from how to help your users become your contributors, to how to install tools in your machine without really installing anything, or how containers can be the killer tool for the polyglot programmer. 
+
+The goal is to give an overview of the techniques that power these use cases and to inspire the audience to improve their communities by leveraging the power of Docker.</media:description>
+   <media:community>
+    <media:starRating count="124" average="5.00" min="1" max="5"/>
+    <media:statistics views="6886"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:0c-1KJwSMCw</id>
+  <yt:videoId>0c-1KJwSMCw</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>State of Go 2020: changes since Go 1.12</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=0c-1KJwSMCw"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2020-02-04T19:18:45+00:00</published>
+  <updated>2025-08-07T14:34:17+00:00</updated>
+  <media:group>
+   <media:title>State of Go 2020: changes since Go 1.12</media:title>
+   <media:content url="https://www.youtube.com/v/0c-1KJwSMCw?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/0c-1KJwSMCw/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Slides: bit.ly/sog-fosdem20
+
+Francesc Campoy (https://twitter.com/francesc) and Maartje Eyskens (https://twitter.com/MaartjeME) come back to FOSDEM to cover the most important changes to the community since the same talk in 2019.
+
+We cover the most important changes since Go 1.12 regarding:
+
+- the language
+- the standard library
+- the tooling
+- the runtime
+- the community</media:description>
+   <media:community>
+    <media:starRating count="470" average="5.00" min="1" max="5"/>
+    <media:statistics views="23590"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:7YPaozbYPDk</id>
+  <yt:videoId>7YPaozbYPDk</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunclive Advent of Code day 4</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=7YPaozbYPDk"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-12-11T18:00:00+00:00</published>
+  <updated>2025-08-10T02:40:02+00:00</updated>
+  <media:group>
+   <media:title>justforfunclive Advent of Code day 4</media:title>
+   <media:content url="https://www.youtube.com/v/7YPaozbYPDk?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/7YPaozbYPDk/hqdefault.jpg" width="480" height="360"/>
+   <media:description>code: https://github.com/campoy/advent-of-code-2018
+
+After the previous video covering days one to three, I decided to give day 4 a try.</media:description>
+   <media:community>
+    <media:starRating count="45" average="5.00" min="1" max="5"/>
+    <media:statistics views="3333"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:d5Ay3q4u3oE</id>
+  <yt:videoId>d5Ay3q4u3oE</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunclive Advent of Code days 1-3</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=d5Ay3q4u3oE"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-12-08T05:29:56+00:00</published>
+  <updated>2025-08-04T05:26:22+00:00</updated>
+  <media:group>
+   <media:title>justforfunclive Advent of Code days 1-3</media:title>
+   <media:content url="https://www.youtube.com/v/d5Ay3q4u3oE?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/d5Ay3q4u3oE/hqdefault.jpg" width="480" height="360"/>
+   <media:description>code: https://github.com/campoy/advent-of-code-2018
+
+I spent some time working on the Advent of Code from days 1 to 3 on my twitch channel (twitch.tv/justforfunclive) and now you can watch it here!</media:description>
+   <media:community>
+    <media:starRating count="131" average="5.00" min="1" max="5"/>
+    <media:statistics views="8913"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:H_4eRD8aegk</id>
+  <yt:videoId>H_4eRD8aegk</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #43: Migrating Go Modules to v2+</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=H_4eRD8aegk"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-12-04T17:58:22+00:00</published>
+  <updated>2025-08-08T04:05:51+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #43: Migrating Go Modules to v2+</media:title>
+   <media:content url="https://www.youtube.com/v/H_4eRD8aegk?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/H_4eRD8aegk/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Go 1.11 is out and with it Go Modules are ready to be evaluated!
+
+In the previous episode we chatted about what modules are, how we versioned, and manage their dependencies. 
+
+In this one, we will discuss what happens when backwards compatibility needs to be broken and it's time to migrate to v2.</media:description>
+   <media:community>
+    <media:starRating count="504" average="5.00" min="1" max="5"/>
+    <media:statistics views="37404"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:aeF3l-zmPsY</id>
+  <yt:videoId>aeF3l-zmPsY</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #42: Intro to Go Modules and SemVer</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=aeF3l-zmPsY"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-11-15T17:58:28+00:00</published>
+  <updated>2025-08-04T22:34:10+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #42: Intro to Go Modules and SemVer</media:title>
+   <media:content url="https://www.youtube.com/v/aeF3l-zmPsY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/aeF3l-zmPsY/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Go 1.11 is out and with it Go Modules are ready to be evaluated!
+
+In this episode we chat about what modules are, how we versioned, and manage their dependencies. But not all is chat, keep watching for a demo of how the new `go mod` subcommand works.</media:description>
+   <media:community>
+    <media:starRating count="1434" average="5.00" min="1" max="5"/>
+    <media:statistics views="45964"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:wIrS5Lqi-xg</id>
+  <yt:videoId>wIrS5Lqi-xg</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #41: CSVQL - serving CSV with SQL (part 2)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=wIrS5Lqi-xg"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-10-30T16:58:24+00:00</published>
+  <updated>2025-08-04T21:19:04+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #41: CSVQL - serving CSV with SQL (part 2)</media:title>
+   <media:content url="https://www.youtube.com/v/wIrS5Lqi-xg?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/wIrS5Lqi-xg/hqdefault.jpg" width="480" height="360"/>
+   <media:description>This is the second part of CSVQL: https://youtu.be/bcRDXAraprk
+
+CSV files are the basic format for data sharing, but they're not always the best way to consume it.
+
+So, what if we created a SQL server that reads the content directly from the CSV files in a folder ... all of it in Go?</media:description>
+   <media:community>
+    <media:starRating count="134" average="5.00" min="1" max="5"/>
+    <media:statistics views="5549"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:bcRDXAraprk</id>
+  <yt:videoId>bcRDXAraprk</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #40: CSVQL - serving CSV with SQL (part 1)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=bcRDXAraprk"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-10-16T17:00:09+00:00</published>
+  <updated>2025-08-10T01:30:05+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #40: CSVQL - serving CSV with SQL (part 1)</media:title>
+   <media:content url="https://www.youtube.com/v/bcRDXAraprk?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/bcRDXAraprk/hqdefault.jpg" width="480" height="360"/>
+   <media:description>CSV files are the basic format for data sharing, but they're not always the best way to consume it.
+
+So, what if we created a SQL server that reads the content directly from the CSV files in a folder ... all of it in Go?
+
+References: 
+
+- code:  https://github.com/campoy/justforfunc/tree/master/40-cvsql
+- gitbase: https://github.com/src-d/gitbase
+- go-mysql-server: https://github.com/src-d/go-mysql-server</media:description>
+   <media:community>
+    <media:starRating count="247" average="5.00" min="1" max="5"/>
+    <media:statistics views="9087"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:ijoM44hksmY</id>
+  <yt:videoId>ijoM44hksmY</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #39: code reviews are back!</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=ijoM44hksmY"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-08-21T16:00:14+00:00</published>
+  <updated>2025-08-03T15:14:39+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #39: code reviews are back!</media:title>
+   <media:content url="https://www.youtube.com/v/ijoM44hksmY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/ijoM44hksmY/hqdefault.jpg" width="480" height="360"/>
+   <media:description>In the previous episode (https://youtu.be/ZPd_fKyrX48) I might have written some pretty bad code ... that happens to all of us!
+
+So it's time to fix it, break it into packages, and minimize unnecessary dependencies, so the next episode of ML4G (Machine Learning for Gophers) will continue a less awful slate.
+
+Code: https://github.com/campoy/justforfunc/pull/79</media:description>
+   <media:community>
+    <media:starRating count="199" average="5.00" min="1" max="5"/>
+    <media:statistics views="13240"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:9Uq8msb_lPc</id>
+  <yt:videoId>9Uq8msb_lPc</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc live: hacking on a CLI with cobra, gRPC, and Docker</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=9Uq8msb_lPc"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-08-18T01:04:22+00:00</published>
+  <updated>2025-08-08T03:10:55+00:00</updated>
+  <media:group>
+   <media:title>justforfunc live: hacking on a CLI with cobra, gRPC, and Docker</media:title>
+   <media:content url="https://www.youtube.com/v/9Uq8msb_lPc?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/9Uq8msb_lPc/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Third stream on twitch.com/justforfunclive !
+
+It's time for me to hack on some new stuff.
+I'm building a CLI tool to facilitate getting started with a bunch of different source{d} projects like bblfsh, gitbase, etc.
+
+Be ready to use some gRPC, Docker, and Cobra all in action together to fight friction to adoption!</media:description>
+   <media:community>
+    <media:starRating count="107" average="5.00" min="1" max="5"/>
+    <media:statistics views="8376"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:qC0gUrNXezM</id>
+  <yt:videoId>qC0gUrNXezM</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc live: trying linear regression with gonum</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=qC0gUrNXezM"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-08-01T18:16:19+00:00</published>
+  <updated>2025-08-10T23:15:50+00:00</updated>
+  <media:group>
+   <media:title>justforfunc live: trying linear regression with gonum</media:title>
+   <media:content url="https://www.youtube.com/v/qC0gUrNXezM?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/qC0gUrNXezM/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Second stream on twitch.com/justforfunclive !
+
+After failing to train a Tensorflow model with Go in the previous live streaming (https://youtu.be/skJitN1vZG0) I'm going to try to do some linear regression with gonum.
+
+SPOILER: I still fail to figure it out, but I actually know why it didn't work.
+
+This will become the next justforfunc regular episode, so if you want to see the code it will be there waiting for you.</media:description>
+   <media:community>
+    <media:starRating count="56" average="5.00" min="1" max="5"/>
+    <media:statistics views="3415"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:skJitN1vZG0</id>
+  <yt:videoId>skJitN1vZG0</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc live: getting started with Tensorflow Go</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=skJitN1vZG0"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-07-28T03:08:39+00:00</published>
+  <updated>2025-08-04T08:38:41+00:00</updated>
+  <media:group>
+   <media:title>justforfunc live: getting started with Tensorflow Go</media:title>
+   <media:content url="https://www.youtube.com/v/skJitN1vZG0?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/skJitN1vZG0/hqdefault.jpg" width="480" height="360"/>
+   <media:description>My first stream on twitch.com/justforfunclive !
+
+How hard can it be? Well, basically ended up writing a hello world of Tensorflow in over an hour.
+
+Most of the time I spent was on Dockerfiles and setting things up ... but at least next time everything will be ready!</media:description>
+   <media:community>
+    <media:starRating count="159" average="5.00" min="1" max="5"/>
+    <media:statistics views="12055"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:ZPd_fKyrX48</id>
+  <yt:videoId>ZPd_fKyrX48</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #38: Linear Regression with Gradient Descent (ML4G #2)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=ZPd_fKyrX48"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-07-24T15:05:16+00:00</published>
+  <updated>2025-08-02T23:04:38+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #38: Linear Regression with Gradient Descent (ML4G #2)</media:title>
+   <media:content url="https://www.youtube.com/v/ZPd_fKyrX48?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/ZPd_fKyrX48/hqdefault.jpg" width="480" height="360"/>
+   <media:description>In a previous episode (https://www.youtube.com/watch?v=ihP7lQivA6M) we learned how to plot data with gonum and we added a line that approximated those points ... but we totally made that up!
+
+During this episode we'll cover how to evaluate how good a line matches the points and how to find the best line possible by using gradient descent.
+
+- gonum: https://gonum.org
+- gonum/plot docs: https://godoc.org/gonum.org/v1/plot
+- gradient descent for linear regression: https://www.coursera.org/lecture/machine-learning/gradient-descent-for-linear-regression-kCvQc
+- source code: https://github.com/campoy/justforfunc/tree/master/38-linreg-vanilla</media:description>
+   <media:community>
+    <media:starRating count="242" average="5.00" min="1" max="5"/>
+    <media:statistics views="7818"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:rfXSrgIGrKo</id>
+  <yt:videoId>rfXSrgIGrKo</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #37: sync.Pool from the pool</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=rfXSrgIGrKo"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-07-11T19:24:54+00:00</published>
+  <updated>2025-08-05T02:47:39+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #37: sync.Pool from the pool</media:title>
+   <media:content url="https://www.youtube.com/v/rfXSrgIGrKo?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/rfXSrgIGrKo/hqdefault.jpg" width="480" height="360"/>
+   <media:description>It's summer and I love hanging out by the pool ...
+so it's just logic that I would make an episode about sync.Pool!
+
+In this episode we learn how to measure how many memory allocations a program is performing and how to reduce them thanks to sync.Pool, as well as how to identify which piece of your code is
+allocating the memory thanks to pprof.
+
+source code: https://github.com/campoy/justforfunc/tree/master/37-sync-pool</media:description>
+   <media:community>
+    <media:starRating count="601" average="5.00" min="1" max="5"/>
+    <media:statistics views="18240"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:-XSlev-d7UY</id>
+  <yt:videoId>-XSlev-d7UY</yt:videoId>
+  <yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>
+  <title>justforfunc #36: Versions, build constraints, and ldflags</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=-XSlev-d7UY"/>
+  <author>
+   <name>justforfunc: Programming in Go</name>
+   <uri>https://www.youtube.com/channel/UC_BzFbxG2za3bp5NRRRXJSw</uri>
+  </author>
+  <published>2018-06-28T08:28:27+00:00</published>
+  <updated>2025-08-07T01:32:17+00:00</updated>
+  <media:group>
+   <media:title>justforfunc #36: Versions, build constraints, and ldflags</media:title>
+   <media:content url="https://www.youtube.com/v/-XSlev-d7UY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/-XSlev-d7UY/hqdefault.jpg" width="480" height="360"/>
+   <media:description>During my Go Tooling in Action Workshop (https://github.com/campoy/go-tooling-workshop)
+many people ask how to include version information to binaries,
+so I decided to make an episode out of it!
+
+We will solve the problem using three different techniques:
+
+- constants and build constraints
+- variables and build constraints
+- variables and ldflags
+
+source code: https://github.com/campoy/justforfunc/tree/master/36-versions
+form: http://form.justforfunc.com
+planning: 
+https://twitter.com/francesc/status/1011671677594370049</media:description>
+   <media:community>
+    <media:starRating count="445" average="5.00" min="1" max="5"/>
+    <media:statistics views="9426"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>
