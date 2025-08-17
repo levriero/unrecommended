@@ -1,0 +1,495 @@
+// Package store keeps the app's channels and videos in a SQLite database.
+//
+// Methods that depend on the time, such as Following and Cleanup, read the
+// current time themselves. The store keeps times to the millisecond and
+// returns them in UTC. A method that returns an error has changed nothing in
+// the database.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/levriero/unrecommended/internal/feed"
+)
+
+const (
+	// FollowWindow is how long a followed channel's videos stay on the home
+	// page after they are published.
+	FollowWindow = 15 * 24 * time.Hour
+
+	seenRetention = 48 * time.Hour
+)
+
+// ErrNotFound is the error that Store methods wrap when the channel or video
+// they are given doesn't exist.
+var ErrNotFound = errors.New("not found")
+
+// A Tier decides how long a channel's videos stay on the home page.
+type Tier string
+
+const (
+	// Subscribed channels' videos stay on the home page until they are seen.
+	Subscribed Tier = "subscribed"
+	// Followed channels' videos stay on the home page until they are seen or
+	// until FollowWindow has passed since they were published, whichever
+	// comes first.
+	Followed Tier = "followed"
+)
+
+func (t Tier) valid() bool { return t == Subscribed || t == Followed }
+
+// A Channel is a YouTube channel the app reads videos from.
+type Channel struct {
+	ID   string
+	Name string
+	Tier Tier
+
+	// LastSuccess is when the channel's feed was last fetched successfully,
+	// counting the fetch that added the channel.
+	LastSuccess time.Time
+
+	// LastError is the error from the latest fetch, or empty if that fetch
+	// succeeded.
+	LastError string
+
+	// FailingSince is the time of the earliest failed fetch after
+	// LastSuccess, or the zero time if the latest fetch succeeded.
+	FailingSince time.Time
+}
+
+// A Video is a video from a channel's feed.
+type Video struct {
+	ID          string
+	Title       string
+	ChannelID   string
+	ChannelName string
+	Published   time.Time
+
+	// SeenAt is when the video was marked seen, or the zero time if it is
+	// unseen.
+	SeenAt time.Time
+}
+
+// A DuplicateChannelError reports an attempt to add a channel that the store
+// already has. Its Channel field holds the stored channel.
+type DuplicateChannelError struct {
+	Channel Channel
+}
+
+func (e *DuplicateChannelError) Error() string {
+	return fmt.Sprintf("channel already added as %q", e.Channel.Name)
+}
+
+// A Store holds the channels and videos. It is safe for concurrent use by
+// multiple goroutines. Use Open to create one.
+type Store struct {
+	db *sql.DB
+}
+
+// Open connects to the SQLite database at path, creating the file if it
+// doesn't exist, and brings its schema up to date. The directory must already exist.
+// The database uses SQLite's write-ahead log, so while it is open SQLite keeps
+// two more files next to it, with "-wal" and "-shm" added to the name.
+//
+// Open returns an error if path is empty or contains a '?', either of which
+// stops the driver from reading the connection parameters Open adds to path,
+// or if the database's schema is newer than this version of the package
+// knows.
+func Open(ctx context.Context, path string) (*Store, error) {
+	if path == "" {
+		return nil, errors.New("store: open: empty path")
+	}
+	if strings.Contains(path, "?") {
+		return nil, fmt.Errorf("store: open %s: path contains '?'", path)
+	}
+	// _txlock=immediate makes a transaction take the write lock when it
+	// begins, so it waits for the busy timeout. A deferred transaction that
+	// reads and then writes can fail at once with SQLITE_BUSY.
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("store: open %s: %w", path, err)
+	}
+	if err := migrate(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: open %s: %w", path, err)
+	}
+	return &Store{db: db}, nil
+}
+
+// Close releases the database. The store's other methods fail after Close
+// returns.
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// AddChannel saves the channel that f was fetched from, with the given tier,
+// and treats f as the channel's latest successful fetch. It stores the videos
+// f lists as seen, so they don't appear on the home page or in RecentlySeen.
+//
+// AddChannel returns an error if tier isn't Subscribed or Followed, and an
+// error wrapping a *DuplicateChannelError if the store already has the
+// channel.
+func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier) (Channel, error) {
+	if !tier.valid() {
+		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
+	}
+	now := time.Now().UnixMilli()
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		existing, err := channel(ctx, tx, f.ChannelID)
+		if err == nil {
+			return &DuplicateChannelError{Channel: existing}
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		_, err = tx.ExecContext(ctx,
+			"INSERT INTO channel (id, name, tier, last_success_at) VALUES (?, ?, ?, ?)",
+			f.ChannelID, f.ChannelName, tier, now)
+		if err != nil {
+			return err
+		}
+		return putVideos(ctx, tx, f, sql.Null[int64]{V: now, Valid: true})
+	})
+	if err != nil {
+		return Channel{}, fmt.Errorf("store: add channel %s: %w", f.ChannelID, err)
+	}
+	return Channel{ID: f.ChannelID, Name: f.ChannelName, Tier: tier, LastSuccess: fromMillis(now)}, nil
+}
+
+// Channel returns the channel with the given ID.
+func (s *Store) Channel(ctx context.Context, id string) (Channel, error) {
+	c, err := channel(ctx, s.db, id)
+	if err != nil {
+		return Channel{}, fmt.Errorf("store: channel %s: %w", id, err)
+	}
+	return c, nil
+}
+
+// Channels returns all channels, sorted by name without regard to case.
+func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT "+channelColumns+" FROM channel ORDER BY name COLLATE NOCASE, id")
+	if err != nil {
+		return nil, fmt.Errorf("store: channels: %w", err)
+	}
+	defer rows.Close()
+	var channels []Channel
+	for rows.Next() {
+		c, err := scanChannel(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: channels: %w", err)
+		}
+		channels = append(channels, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: channels: %w", err)
+	}
+	return channels, nil
+}
+
+// SetTier moves the channel with the given ID to tier. When it moves a
+// followed channel to Subscribed, it marks the channel's unseen videos that
+// are older than FollowWindow as seen, so that videos that had dropped off the
+// home page don't reappear. Those videos aren't listed by RecentlySeen. If the
+// channel already has the tier, SetTier changes nothing.
+//
+// SetTier returns an error if tier isn't Subscribed or Followed, and an error
+// wrapping ErrNotFound if the store doesn't have the channel.
+func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
+	if !tier.valid() {
+		return fmt.Errorf("store: set tier of %s: invalid tier %q", id, tier)
+	}
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var old Tier
+		err := tx.QueryRowContext(ctx, "SELECT tier FROM channel WHERE id = ?", id).Scan(&old)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil || old == tier {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE channel SET tier = ? WHERE id = ?", tier, id); err != nil {
+			return err
+		}
+		if tier != Subscribed {
+			return nil
+		}
+		now := time.Now()
+		_, err = tx.ExecContext(ctx, `
+			UPDATE video SET seen_at = ?, seen_by = 'app'
+			WHERE channel_id = ? AND seen_at IS NULL AND published_at < ?`,
+			now.UnixMilli(), id, now.Add(-FollowWindow).UnixMilli())
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: set tier of %s: %w", id, err)
+	}
+	return nil
+}
+
+// RemoveChannel deletes the channel with the given ID and its videos.
+func (s *Store) RemoveChannel(ctx context.Context, id string) error {
+	if err := execOne(ctx, s.db, "DELETE FROM channel WHERE id = ?", id); err != nil {
+		return fmt.Errorf("store: remove channel %s: %w", id, err)
+	}
+	return nil
+}
+
+// RecordFetch saves a successful fetch of a channel's feed as the channel's
+// latest, and clears the channel's error. It adds the videos in f that the
+// store doesn't have as unseen, and updates the titles of the others without
+// changing whether they are seen. It doesn't change the channel's name.
+//
+// RecordFetch returns an error wrapping ErrNotFound if the store doesn't have
+// the channel, for example because it was removed during the fetch.
+func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		err := execOne(ctx, tx,
+			"UPDATE channel SET last_success_at = ?, last_error = NULL, failing_since = NULL WHERE id = ?",
+			time.Now().UnixMilli(), f.ChannelID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE video SET in_feed = 0 WHERE channel_id = ?", f.ChannelID); err != nil {
+			return err
+		}
+		return putVideos(ctx, tx, f, sql.Null[int64]{})
+	})
+	if err != nil {
+		return fmt.Errorf("store: record fetch of %s: %w", f.ChannelID, err)
+	}
+	return nil
+}
+
+// RecordFetchError saves fetchErr, which must not be nil, as the error of the
+// latest fetch of the channel with the given ID. The channel keeps its videos.
+// If the previous fetch succeeded, the current time becomes the channel's
+// FailingSince.
+func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error) error {
+	err := execOne(ctx, s.db,
+		"UPDATE channel SET last_error = ?, failing_since = coalesce(failing_since, ?) WHERE id = ?",
+		fetchErr.Error(), time.Now().UnixMilli(), id)
+	if err != nil {
+		return fmt.Errorf("store: record fetch error for %s: %w", id, err)
+	}
+	return nil
+}
+
+// Video returns the video with the given ID, seen or not.
+func (s *Store) Video(ctx context.Context, id string) (Video, error) {
+	videos, err := s.videos(ctx, "WHERE v.id = ?", id)
+	if err == nil && len(videos) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return Video{}, fmt.Errorf("store: video %s: %w", id, err)
+	}
+	return videos[0], nil
+}
+
+// Subscriptions returns the unseen videos from subscribed channels, newest
+// first.
+func (s *Store) Subscriptions(ctx context.Context) ([]Video, error) {
+	videos, err := s.videos(ctx, `
+		WHERE c.tier = 'subscribed' AND v.seen_at IS NULL
+		ORDER BY v.published_at DESC, v.id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: subscriptions: %w", err)
+	}
+	return videos, nil
+}
+
+// Following returns the unseen videos from followed channels that were
+// published within FollowWindow, newest first.
+func (s *Store) Following(ctx context.Context) ([]Video, error) {
+	videos, err := s.videos(ctx, `
+		WHERE c.tier = 'followed' AND v.seen_at IS NULL AND v.published_at >= ?
+		ORDER BY v.published_at DESC, v.id`,
+		time.Now().Add(-FollowWindow).UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("store: following: %w", err)
+	}
+	return videos, nil
+}
+
+// RecentlySeen returns the videos marked seen by MarkSeen, most recently seen
+// first. Videos that the store marked seen itself, in AddChannel or SetTier,
+// aren't listed.
+func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
+	videos, err := s.videos(ctx, "WHERE v.seen_by = 'user' ORDER BY v.seen_at DESC, v.id")
+	if err != nil {
+		return nil, fmt.Errorf("store: recently seen: %w", err)
+	}
+	return videos, nil
+}
+
+// MarkSeen sets the seen time of the video with the given ID to now, even if
+// it was already seen. The video leaves the home page and appears in
+// RecentlySeen.
+func (s *Store) MarkSeen(ctx context.Context, id string) error {
+	err := execOne(ctx, s.db,
+		"UPDATE video SET seen_at = ?, seen_by = 'user' WHERE id = ?",
+		time.Now().UnixMilli(), id)
+	if err != nil {
+		return fmt.Errorf("store: mark %s seen: %w", id, err)
+	}
+	return nil
+}
+
+// MarkUnseen clears the seen time of the video with the given ID. The video
+// returns to the home page if its channel's tier would still show it.
+func (s *Store) MarkUnseen(ctx context.Context, id string) error {
+	err := execOne(ctx, s.db, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("store: mark %s unseen: %w", id, err)
+	}
+	return nil
+}
+
+// Cleanup deletes each video that its channel's latest successful fetch
+// didn't list, if the video was seen more than 48 hours ago or its channel is
+// followed and it was published more than FollowWindow ago. Cleanup returns
+// the number of videos it deleted.
+func (s *Store) Cleanup(ctx context.Context) (int64, error) {
+	now := time.Now()
+	res, err := s.db.ExecContext(ctx, `
+		DELETE FROM video
+		WHERE in_feed = 0 AND (
+			seen_at < ?
+			OR (published_at < ? AND channel_id IN (SELECT id FROM channel WHERE tier = 'followed'))
+		)`,
+		now.Add(-seenRetention).UnixMilli(), now.Add(-FollowWindow).UnixMilli())
+	if err != nil {
+		return 0, fmt.Errorf("store: cleanup: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: cleanup: %w", err)
+	}
+	return n, nil
+}
+
+type querier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// execOne runs a statement that should change one row, and returns
+// ErrNotFound if it changed none.
+func execOne(ctx context.Context, q querier, query string, args ...any) error {
+	res, err := q.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+const channelColumns = "id, name, tier, last_success_at, last_error, failing_since"
+
+func channel(ctx context.Context, q querier, id string) (Channel, error) {
+	c, err := scanChannel(q.QueryRowContext(ctx, "SELECT "+channelColumns+" FROM channel WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Channel{}, ErrNotFound
+	}
+	return c, err
+}
+
+func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
+	var (
+		c            Channel
+		lastSuccess  int64
+		lastError    sql.Null[string]
+		failingSince sql.Null[int64]
+	)
+	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince); err != nil {
+		return Channel{}, err
+	}
+	c.LastSuccess = fromMillis(lastSuccess)
+	c.LastError = lastError.V
+	if failingSince.Valid {
+		c.FailingSince = fromMillis(failingSince.V)
+	}
+	return c, nil
+}
+
+// putVideos marks the videos in f as listed by the channel's latest fetch.
+// It adds the ones the store doesn't have, as seen at seenAt if it is valid and
+// as unseen otherwise, and updates only the title of the others.
+func putVideos(ctx context.Context, tx *sql.Tx, f *feed.Feed, seenAt sql.Null[int64]) error {
+	seenBy := sql.Null[string]{V: "app", Valid: seenAt.Valid}
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO video (id, channel_id, title, published_at, in_feed, seen_at, seen_by)
+		VALUES (?, ?, ?, ?, 1, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET title = excluded.title, in_feed = 1`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, v := range f.Videos {
+		if _, err := stmt.ExecContext(ctx, v.ID, f.ChannelID, v.Title, v.Published.UnixMilli(), seenAt, seenBy); err != nil {
+			return fmt.Errorf("video %s: %w", v.ID, err)
+		}
+	}
+	return nil
+}
+
+// videos returns the videos selected by clause, which follows a FROM clause
+// that names the video table v and its channel c.
+func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at
+		FROM video v JOIN channel c ON c.id = v.channel_id
+		`+clause, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var videos []Video
+	for rows.Next() {
+		var (
+			v         Video
+			published int64
+			seenAt    sql.Null[int64]
+		)
+		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &published, &seenAt); err != nil {
+			return nil, err
+		}
+		v.Published = fromMillis(published)
+		if seenAt.Valid {
+			v.SeenAt = fromMillis(seenAt.V)
+		}
+		videos = append(videos, v)
+	}
+	return videos, rows.Err()
+}
+
+func fromMillis(ms int64) time.Time {
+	return time.UnixMilli(ms).UTC()
+}
