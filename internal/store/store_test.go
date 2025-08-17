@@ -1,0 +1,458 @@
+package store_test
+
+import (
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/levriero/unrecommended/internal/feed"
+	"github.com/levriero/unrecommended/internal/store"
+)
+
+const (
+	chanA = "UCaaaaaaaaaaaaaaaaaaaaaa"
+	chanB = "UCbbbbbbbbbbbbbbbbbbbbbb"
+	day   = 24 * time.Hour
+)
+
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return s
+}
+
+func newFeed(channelID, name string, videos ...feed.Video) *feed.Feed {
+	return &feed.Feed{ChannelID: channelID, ChannelName: name, Videos: videos}
+}
+
+func video(id string, age time.Duration) feed.Video {
+	return feed.Video{ID: id, Title: "Title " + id, Published: time.Now().Add(-age)}
+}
+
+func ids(videos []store.Video) []string {
+	out := []string{}
+	for _, v := range videos {
+		out = append(out, v.ID)
+	}
+	return out
+}
+
+func addChannel(t *testing.T, s *store.Store, f *feed.Feed, tier store.Tier) {
+	t.Helper()
+	if _, err := s.AddChannel(t.Context(), f, tier); err != nil {
+		t.Fatalf("AddChannel(%s) error = %v", f.ChannelID, err)
+	}
+}
+
+func recordFetch(t *testing.T, s *store.Store, f *feed.Feed) {
+	t.Helper()
+	if err := s.RecordFetch(t.Context(), f); err != nil {
+		t.Fatalf("RecordFetch(%s) error = %v", f.ChannelID, err)
+	}
+}
+
+func markSeen(t *testing.T, s *store.Store, id string) {
+	t.Helper()
+	if err := s.MarkSeen(t.Context(), id); err != nil {
+		t.Fatalf("MarkSeen(%s) error = %v", id, err)
+	}
+}
+
+func setTier(t *testing.T, s *store.Store, channelID string, tier store.Tier) {
+	t.Helper()
+	if err := s.SetTier(t.Context(), channelID, tier); err != nil {
+		t.Fatalf("SetTier(%s, %s) error = %v", channelID, tier, err)
+	}
+}
+
+func checkVideos(t *testing.T, name string, list func() ([]store.Video, error), want ...string) {
+	t.Helper()
+	got, err := list()
+	if err != nil {
+		t.Fatalf("%s() error = %v", name, err)
+	}
+	if want == nil {
+		want = []string{}
+	}
+	if !slices.Equal(ids(got), want) {
+		t.Errorf("%s() = %q, want %q", name, ids(got), want)
+	}
+}
+
+func checkSubscriptions(t *testing.T, s *store.Store, want ...string) {
+	t.Helper()
+	checkVideos(t, "Subscriptions", func() ([]store.Video, error) { return s.Subscriptions(t.Context()) }, want...)
+}
+
+func checkFollowing(t *testing.T, s *store.Store, want ...string) {
+	t.Helper()
+	checkVideos(t, "Following", func() ([]store.Video, error) { return s.Following(t.Context()) }, want...)
+}
+
+func checkRecentlySeen(t *testing.T, s *store.Store, want ...string) {
+	t.Helper()
+	checkVideos(t, "RecentlySeen", func() ([]store.Video, error) { return s.RecentlySeen(t.Context()) }, want...)
+}
+
+func checkChannel(t *testing.T, name string, got, want store.Channel) {
+	t.Helper()
+	if got.ID != want.ID || got.Name != want.Name || got.Tier != want.Tier || got.LastError != want.LastError ||
+		!got.LastSuccess.Equal(want.LastSuccess) || !got.FailingSince.Equal(want.FailingSince) {
+		t.Errorf("%s() = %+v, want %+v", name, got, want)
+	}
+}
+
+func TestOpenReopensExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), store.Subscribed); err != nil {
+		t.Fatalf("AddChannel() error = %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	s, err = store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("second Open() error = %v", err)
+	}
+	defer s.Close()
+	if _, err := s.Channel(t.Context(), chanA); err != nil {
+		t.Errorf("Channel() after reopening error = %v", err)
+	}
+}
+
+func TestOpenRejectsNewerSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA user_version = 1000"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	if s, err := store.Open(t.Context(), path); err == nil {
+		s.Close()
+		t.Error("Open() of a database with a newer schema succeeded, want error")
+	}
+}
+
+func TestOpenRejectsPath(t *testing.T) {
+	for _, path := range []string{
+		filepath.Join(t.TempDir(), "what?.db"),
+		"",
+	} {
+		if s, err := store.Open(t.Context(), path); err == nil {
+			s.Close()
+			t.Errorf("Open(%q) succeeded, want error", path)
+		}
+	}
+}
+
+func TestAddChannel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		got, err := s.AddChannel(t.Context(), newFeed(chanA, "Channel A", video("a1", day), video("a2", 2*day)), store.Subscribed)
+		if err != nil {
+			t.Fatalf("AddChannel() error = %v", err)
+		}
+		want := store.Channel{ID: chanA, Name: "Channel A", Tier: store.Subscribed, LastSuccess: time.Now()}
+		checkChannel(t, "AddChannel", got, want)
+		got, err = s.Channel(t.Context(), chanA)
+		if err != nil {
+			t.Fatalf("Channel() error = %v", err)
+		}
+		checkChannel(t, "Channel", got, want)
+
+		checkSubscriptions(t, s)
+		checkRecentlySeen(t, s)
+		v, err := s.Video(t.Context(), "a1")
+		if err != nil {
+			t.Fatalf("Video() error = %v", err)
+		}
+		if !v.SeenAt.Equal(time.Now()) {
+			t.Errorf("Video().SeenAt = %v, want %v", v.SeenAt, time.Now())
+		}
+	})
+}
+
+func TestAddChannelDuplicate(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "Channel A"), store.Followed)
+
+	_, err := s.AddChannel(t.Context(), newFeed(chanA, "Renamed"), store.Subscribed)
+	var dup *store.DuplicateChannelError
+	if !errors.As(err, &dup) {
+		t.Fatalf("AddChannel() of an existing channel error = %v, want a *DuplicateChannelError", err)
+	}
+	if dup.Channel.Name != "Channel A" || dup.Channel.Tier != store.Followed {
+		t.Errorf("DuplicateChannelError.Channel = %+v, want the existing channel", dup.Channel)
+	}
+}
+
+func TestAddChannelInvalidTier(t *testing.T) {
+	s := openStore(t)
+	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), "favourite"); err == nil {
+		t.Error("AddChannel() with an invalid tier succeeded, want error")
+	}
+}
+
+func TestChannels(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanB, "beta"), store.Subscribed)
+	addChannel(t, s, newFeed(chanA, "Alpha"), store.Followed)
+
+	got, err := s.Channels(t.Context())
+	if err != nil {
+		t.Fatalf("Channels() error = %v", err)
+	}
+	var names []string
+	for _, c := range got {
+		names = append(names, c.Name)
+	}
+	if want := []string{"Alpha", "beta"}; !slices.Equal(names, want) {
+		t.Errorf("Channels() names = %q, want %q", names, want)
+	}
+}
+
+func TestNotFound(t *testing.T) {
+	s := openStore(t)
+	ctx := t.Context()
+	for name, call := range map[string]func() error{
+		"Channel":     func() error { _, err := s.Channel(ctx, chanA); return err },
+		"Video":       func() error { _, err := s.Video(ctx, "nope"); return err },
+		"SetTier":     func() error { return s.SetTier(ctx, chanA, store.Followed) },
+		"Remove":      func() error { return s.RemoveChannel(ctx, chanA) },
+		"RecordFetch": func() error { return s.RecordFetch(ctx, newFeed(chanA, "A")) },
+		"RecordFetchError": func() error {
+			return s.RecordFetchError(ctx, chanA, errors.New("boom"))
+		},
+		"MarkSeen":   func() error { return s.MarkSeen(ctx, "nope") },
+		"MarkUnseen": func() error { return s.MarkUnseen(ctx, "nope") },
+	} {
+		if err := call(); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s() error = %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
+func TestRecordFetch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A", video("old", 3*day)), store.Subscribed)
+		addChannel(t, s, newFeed(chanB, "B"), store.Subscribed)
+
+		time.Sleep(time.Hour)
+		renamed := video("old", 3*day)
+		renamed.Title = "New title"
+		recordFetch(t, s, newFeed(chanA, "A", video("a2", 2*time.Hour), video("a1", day), renamed))
+		recordFetch(t, s, newFeed(chanB, "B", video("b1", 3*time.Hour)))
+
+		checkSubscriptions(t, s, "a2", "b1", "a1")
+		v, err := s.Video(t.Context(), "old")
+		if err != nil {
+			t.Fatalf("Video() error = %v", err)
+		}
+		if v.Title != "New title" || v.SeenAt.IsZero() {
+			t.Errorf("Video(old) = %+v, want new title and still seen", v)
+		}
+		c, err := s.Channel(t.Context(), chanA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.LastSuccess.Equal(time.Now()) {
+			t.Errorf("LastSuccess = %v, want %v", c.LastSuccess, time.Now())
+		}
+	})
+}
+
+func TestRecordFetchError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+		added := time.Now()
+
+		time.Sleep(time.Hour)
+		firstFailure := time.Now()
+		if err := s.RecordFetchError(t.Context(), chanA, errors.New("first")); err != nil {
+			t.Fatalf("RecordFetchError() error = %v", err)
+		}
+		time.Sleep(time.Hour)
+		if err := s.RecordFetchError(t.Context(), chanA, errors.New("second")); err != nil {
+			t.Fatalf("RecordFetchError() error = %v", err)
+		}
+
+		c, err := s.Channel(t.Context(), chanA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.LastError != "second" || !c.FailingSince.Equal(firstFailure) || !c.LastSuccess.Equal(added) {
+			t.Errorf("after two failures, Channel() = %+v, want LastError %q, FailingSince %v, LastSuccess %v",
+				c, "second", firstFailure, added)
+		}
+
+		recordFetch(t, s, newFeed(chanA, "A"))
+		c, err = s.Channel(t.Context(), chanA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.LastError != "" || !c.FailingSince.IsZero() {
+			t.Errorf("after a success, Channel() = %+v, want no error", c)
+		}
+	})
+}
+
+func TestFollowing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Followed)
+		addChannel(t, s, newFeed(chanB, "B"), store.Subscribed)
+		recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("edge", store.FollowWindow), video("old", store.FollowWindow+time.Second)))
+		recordFetch(t, s, newFeed(chanB, "B", video("sub", day)))
+
+		checkFollowing(t, s, "new", "edge")
+		checkSubscriptions(t, s, "sub")
+
+		markSeen(t, s, "new")
+		checkFollowing(t, s, "edge")
+
+		time.Sleep(store.FollowWindow)
+		checkFollowing(t, s)
+		checkSubscriptions(t, s, "sub")
+	})
+}
+
+func TestMarkSeenAndUnseen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+		recordFetch(t, s, newFeed(chanA, "A", video("v1", day), video("v2", 2*day), video("v3", 3*day)))
+
+		markSeen(t, s, "v2")
+		time.Sleep(time.Minute)
+		markSeen(t, s, "v1")
+		checkSubscriptions(t, s, "v3")
+		checkRecentlySeen(t, s, "v1", "v2")
+
+		if err := s.MarkUnseen(t.Context(), "v2"); err != nil {
+			t.Fatalf("MarkUnseen() error = %v", err)
+		}
+		checkSubscriptions(t, s, "v2", "v3")
+		checkRecentlySeen(t, s, "v1")
+	})
+}
+
+func TestSetTier(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Followed)
+		recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("old", store.FollowWindow+day)))
+		checkFollowing(t, s, "new")
+
+		setTier(t, s, chanA, store.Subscribed)
+		checkFollowing(t, s)
+		checkSubscriptions(t, s, "new")
+		checkRecentlySeen(t, s)
+
+		// Setting the same tier again must not mark the now-old video seen.
+		time.Sleep(store.FollowWindow)
+		setTier(t, s, chanA, store.Subscribed)
+		checkSubscriptions(t, s, "new")
+
+		setTier(t, s, chanA, store.Followed)
+		checkSubscriptions(t, s)
+		checkFollowing(t, s)
+
+		if err := s.SetTier(t.Context(), chanA, "favourite"); err == nil {
+			t.Error("SetTier() with an invalid tier succeeded, want error")
+		}
+	})
+}
+
+func TestRemoveChannel(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("a1", day)), store.Subscribed)
+	addChannel(t, s, newFeed(chanB, "B", video("b1", day)), store.Subscribed)
+
+	if err := s.RemoveChannel(t.Context(), chanA); err != nil {
+		t.Fatalf("RemoveChannel() error = %v", err)
+	}
+	if _, err := s.Channel(t.Context(), chanA); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Channel() of a removed channel error = %v, want ErrNotFound", err)
+	}
+	// Adding the channel back shows whether its old videos were deleted.
+	addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+	if _, err := s.Video(t.Context(), "a1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Video() of a removed channel's video error = %v, want ErrNotFound", err)
+	}
+	if _, err := s.Video(t.Context(), "b1"); err != nil {
+		t.Errorf("Video() of another channel's video error = %v", err)
+	}
+}
+
+func TestCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "Sub"), store.Subscribed)
+		addChannel(t, s, newFeed(chanB, "Fol"), store.Followed)
+		recordFetch(t, s, newFeed(chanA, "Sub",
+			video("sub-seen-gone", day),
+			video("sub-seen-recently-gone", day),
+			video("sub-unseen-gone", store.FollowWindow+day),
+			video("sub-seen-listed", day),
+		))
+		recordFetch(t, s, newFeed(chanB, "Fol",
+			video("fol-old-gone", store.FollowWindow-day),
+			video("fol-new-gone", day),
+			video("fol-old-listed", store.FollowWindow-day),
+		))
+		markSeen(t, s, "sub-seen-gone")
+		markSeen(t, s, "sub-seen-listed")
+
+		time.Sleep(2*day + time.Second)
+		markSeen(t, s, "sub-seen-recently-gone")
+		recordFetch(t, s, newFeed(chanA, "Sub", video("sub-seen-listed", 3*day)))
+		recordFetch(t, s, newFeed(chanB, "Fol", video("fol-old-listed", store.FollowWindow+day)))
+
+		n, err := s.Cleanup(t.Context())
+		if err != nil {
+			t.Fatalf("Cleanup() error = %v", err)
+		}
+		if n != 2 {
+			t.Errorf("Cleanup() deleted %d videos, want 2", n)
+		}
+		for id, wantKept := range map[string]bool{
+			"sub-seen-gone":          false,
+			"sub-seen-recently-gone": true,
+			"sub-unseen-gone":        true,
+			"sub-seen-listed":        true,
+			"fol-old-gone":           false,
+			"fol-new-gone":           true,
+			"fol-old-listed":         true,
+		} {
+			_, err := s.Video(t.Context(), id)
+			if kept := err == nil; kept != wantKept {
+				t.Errorf("after Cleanup(), Video(%s) error = %v, want kept = %t", id, err, wantKept)
+			}
+		}
+	})
+}
