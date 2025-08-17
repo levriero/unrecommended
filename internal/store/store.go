@@ -130,14 +130,27 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// A Backlog tells AddChannel whether to store the videos already in a new
+// channel's feed as seen or unseen.
+type Backlog int
+
+const (
+	// SeenBacklog stores them as seen, so a new channel's older videos stay
+	// off the home page.
+	SeenBacklog Backlog = iota
+	// UnseenBacklog stores them as unseen, so they appear on the home page
+	// as new videos.
+	UnseenBacklog
+)
+
 // AddChannel saves the channel that f was fetched from, with the given tier,
 // and treats f as the channel's latest successful fetch. It stores the videos
-// f lists as seen, so they don't appear on the home page or in RecentlySeen.
+// f lists as seen or unseen, as backlog says.
 //
 // AddChannel returns an error if tier isn't Subscribed or Followed, and an
 // error wrapping a *DuplicateChannelError if the store already has the
 // channel.
-func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier) (Channel, error) {
+func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, backlog Backlog) (Channel, error) {
 	if !tier.valid() {
 		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
 	}
@@ -156,7 +169,7 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier) (Channe
 		if err != nil {
 			return err
 		}
-		return putVideos(ctx, tx, f, sql.Null[int64]{V: now, Valid: true})
+		return putVideos(ctx, tx, f, sql.Null[int64]{V: now, Valid: backlog != UnseenBacklog})
 	})
 	if err != nil {
 		return Channel{}, fmt.Errorf("store: add channel %s: %w", f.ChannelID, err)

@@ -53,7 +53,7 @@ func ids(videos []store.Video) []string {
 
 func addChannel(t *testing.T, s *store.Store, f *feed.Feed, tier store.Tier) {
 	t.Helper()
-	if _, err := s.AddChannel(t.Context(), f, tier); err != nil {
+	if _, err := s.AddChannel(t.Context(), f, tier, store.SeenBacklog); err != nil {
 		t.Fatalf("AddChannel(%s) error = %v", f.ChannelID, err)
 	}
 }
@@ -122,7 +122,7 @@ func TestOpenReopensExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
-	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), store.Subscribed); err != nil {
+	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), store.Subscribed, store.SeenBacklog); err != nil {
 		t.Fatalf("AddChannel() error = %v", err)
 	}
 	if err := s.Close(); err != nil {
@@ -171,7 +171,7 @@ func TestOpenRejectsPath(t *testing.T) {
 func TestAddChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
-		got, err := s.AddChannel(t.Context(), newFeed(chanA, "Channel A", video("a1", day), video("a2", 2*day)), store.Subscribed)
+		got, err := s.AddChannel(t.Context(), newFeed(chanA, "Channel A", video("a1", day), video("a2", 2*day)), store.Subscribed, store.SeenBacklog)
 		if err != nil {
 			t.Fatalf("AddChannel() error = %v", err)
 		}
@@ -195,11 +195,23 @@ func TestAddChannel(t *testing.T) {
 	})
 }
 
+func TestAddChannelUnseenBacklog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		_, err := s.AddChannel(t.Context(), newFeed(chanA, "A", video("a1", day), video("a2", 2*day)), store.Subscribed, store.UnseenBacklog)
+		if err != nil {
+			t.Fatalf("AddChannel() error = %v", err)
+		}
+		checkSubscriptions(t, s, "a1", "a2")
+		checkRecentlySeen(t, s)
+	})
+}
+
 func TestAddChannelDuplicate(t *testing.T) {
 	s := openStore(t)
 	addChannel(t, s, newFeed(chanA, "Channel A"), store.Followed)
 
-	_, err := s.AddChannel(t.Context(), newFeed(chanA, "Renamed"), store.Subscribed)
+	_, err := s.AddChannel(t.Context(), newFeed(chanA, "Renamed"), store.Subscribed, store.SeenBacklog)
 	var dup *store.DuplicateChannelError
 	if !errors.As(err, &dup) {
 		t.Fatalf("AddChannel() of an existing channel error = %v, want a *DuplicateChannelError", err)
@@ -211,7 +223,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 
 func TestAddChannelInvalidTier(t *testing.T) {
 	s := openStore(t)
-	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), "favourite"); err == nil {
+	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), "favourite", store.SeenBacklog); err == nil {
 		t.Error("AddChannel() with an invalid tier succeeded, want error")
 	}
 }
