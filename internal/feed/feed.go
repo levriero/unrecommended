@@ -130,7 +130,7 @@ type Client struct {
 // attempts set in c.Attempts and returns the last attempt's error. If ctx is
 // done first, Fetch stops waiting and returns an error that wraps ctx.Err().
 func (c *Client) Fetch(ctx context.Context, channelID string) (*Feed, error) {
-	if !validChannelID(channelID) {
+	if !ValidChannelID(channelID) {
 		return nil, fmt.Errorf("feed: invalid channel ID %q", channelID)
 	}
 	u, err := url.Parse(cmp.Or(c.Endpoint, DefaultEndpoint))
@@ -190,7 +190,10 @@ func (c *Client) fetchOnce(ctx context.Context, feedURL string) (*Feed, error) {
 	return Parse(bytes.NewReader(body))
 }
 
-func validChannelID(id string) bool {
+// ValidChannelID reports whether id has the form of a YouTube channel ID: "UC"
+// followed by 22 characters of URL-safe base64. It doesn't check that the
+// channel exists.
+func ValidChannelID(id string) bool {
 	rest, ok := strings.CutPrefix(id, "UC")
 	if !ok || len(rest) != 22 {
 		return false

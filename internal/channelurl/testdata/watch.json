@@ -1,0 +1,13 @@
+{
+  "endpoint": {
+    "clickTrackingParams": "IhMIv7rj4Y7qlwMVK8dWAx14gg6LMghleHRlcm5hbMoBBEmxENw=",
+    "commandMetadata": {
+      "webCommandMetadata": {
+        "url": "/watch?v=",
+        "webPageType": "WEB_PAGE_TYPE_WATCH",
+        "rootVe": 3832
+      }
+    },
+    "watchEndpoint": {}
+  }
+}

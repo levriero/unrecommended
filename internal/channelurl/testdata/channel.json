@@ -1,0 +1,20 @@
+{
+  "endpoint": {
+    "clickTrackingParams": "IhMI-bCAmozqlwMVbgEGAB36_DrnMghleHRlcm5hbMoBBNCFY10=",
+    "commandMetadata": {
+      "webCommandMetadata": {
+        "url": "/youtubei/v1/navigation/resolve_url",
+        "webPageType": "WEB_PAGE_TYPE_CHANNEL",
+        "rootVe": 3611,
+        "apiUrl": "/youtubei/v1/browse"
+      },
+      "resolveUrlCommandMetadata": {
+        "isVanityUrl": true
+      }
+    },
+    "browseEndpoint": {
+      "browseId": "UC9H0HzpKf5JlazkADWnW1Jw",
+      "params": "EgC4AQCSAwDyBgQKAjIA"
+    }
+  }
+}
