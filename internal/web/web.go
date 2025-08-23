@@ -1,0 +1,261 @@
+// Package web serves the app's pages: the home page grid of new videos, a
+// Watch page for each video and a Channels page for adding channels.
+package web
+
+import (
+	"bytes"
+	"cmp"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/levriero/unrecommended/internal/channelurl"
+	"github.com/levriero/unrecommended/internal/feed"
+	"github.com/levriero/unrecommended/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+var templates = template.Must(template.New("").Funcs(template.FuncMap{
+	"ago": func(t time.Time) string { return ago(t, time.Now()) },
+}).ParseFS(templateFS, "templates/*.html"))
+
+// A Server handles the app's HTTP requests. Store, Feeds and Resolver must
+// be set before Handler is called.
+type Server struct {
+	Store    *store.Store
+	Feeds    *feed.Client
+	Resolver *channelurl.Resolver
+
+	// Logger records errors that a request can't recover from. If it is nil,
+	// the server uses slog.Default().
+	Logger *slog.Logger
+
+	// AllowedHosts lists host names, without ports, that the server answers
+	// to as well as IP addresses, "localhost" and names ending in
+	// ".localhost". The server replies 400 Bad Request to a request for any
+	// other host, which stops a web page that has rebound its own domain name
+	// to the server's address from using the app.
+	AllowedHosts []string
+
+	// Dev makes a newly added channel's videos unseen instead of seen, so the
+	// home page fills straight away when trying the app out.
+	Dev bool
+}
+
+// Handler returns the server's routes. It rejects requests for hosts it
+// doesn't answer to, as AllowedHosts describes, and state-changing requests
+// that a browser marks as cross-origin.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /watch/{id}", s.watch)
+	mux.HandleFunc("POST /videos/{id}/open", s.open)
+	mux.HandleFunc("GET /channels", s.channels)
+	mux.HandleFunc("POST /channels", s.addChannel)
+	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func (s *Server) checkHost(next http.Handler) http.Handler {
+	allowed := make(map[string]bool, len(s.AllowedHosts))
+	for _, h := range s.AllowedHosts {
+		allowed[strings.ToLower(h)] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(r.Host); err == nil {
+			host = h
+		}
+		host = strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
+		if !allowed[host] && !safeHost(host) {
+			http.Error(w, "Unknown host. Add it to UNRECOMMENDED_ALLOWED_HOSTS to use the app through it.", http.StatusBadRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// safeHost reports whether host is an IP address or a localhost name. DNS
+// rebinding needs a domain name that an attacker controls, so a request for
+// one of these can't come from a rebound page.
+func safeHost(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	return host == "localhost" || strings.HasSuffix(host, ".localhost")
+}
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	subs, err := s.Store.Subscriptions(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	following, err := s.Store.Following(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "home.html", map[string]any{
+		"Subscriptions": subs,
+		"Following":     following,
+	})
+}
+
+func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Store.Video(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "watch.html", v)
+}
+
+func (s *Server) open(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	err := s.Store.MarkSeen(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/watch/"+url.PathEscape(id), http.StatusSeeOther)
+}
+
+type channelsPage struct {
+	Channels []store.Channel
+	Error    string
+	URL      string
+	Tier     store.Tier
+}
+
+func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
+	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed})
+}
+
+func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
+	page := channelsPage{
+		URL:  strings.TrimSpace(r.FormValue("url")),
+		Tier: store.Tier(r.FormValue("tier")),
+	}
+	fail := func(status int, msg string) {
+		page.Error = msg
+		s.renderChannels(w, r, status, page)
+	}
+	if page.Tier != store.Subscribed && page.Tier != store.Followed {
+		fail(http.StatusBadRequest, "Choose Subscribed or Followed.")
+		return
+	}
+	id, err := s.Resolver.Resolve(r.Context(), page.URL)
+	if errors.Is(err, channelurl.ErrNotChannel) {
+		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's URL, such as https://www.youtube.com/@name.")
+		return
+	}
+	if err != nil {
+		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't look up the channel: %v", err))
+		return
+	}
+	duplicate := func(c store.Channel) {
+		fail(http.StatusConflict, fmt.Sprintf("This channel is already added as %q.", c.Name))
+	}
+	// Checking first avoids a fetch, which may retry, for a channel that is
+	// already added. AddChannel checks again in case another request adds the
+	// channel during the fetch.
+	c, err := s.Store.Channel(r.Context(), id)
+	if err == nil {
+		duplicate(c)
+		return
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		s.serverError(w, r, err)
+		return
+	}
+	f, err := s.Feeds.Fetch(r.Context(), id)
+	if err != nil {
+		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't read the channel's feed: %v", err))
+		return
+	}
+	backlog := store.SeenBacklog
+	if s.Dev {
+		backlog = store.UnseenBacklog
+	}
+	_, err = s.Store.AddChannel(r.Context(), f, page.Tier, backlog)
+	var dup *store.DuplicateChannelError
+	if errors.As(err, &dup) {
+		duplicate(dup.Channel)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+}
+
+func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage) {
+	var err error
+	page.Channels, err = s.Store.Channels(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, status, "channels.html", page)
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	var b bytes.Buffer
+	if err := templates.ExecuteTemplate(&b, name, data); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	b.WriteTo(w)
+}
+
+func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	cmp.Or(s.Logger, slog.Default()).Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	http.Error(w, "Internal server error", http.StatusInternalServerError)
+}
+
+// ago describes how long before now t was, in the largest whole unit.
+func ago(t, now time.Time) string {
+	d := now.Sub(t)
+	n, unit := 0, ""
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		n, unit = int(d/time.Minute), "minute"
+	case d < 24*time.Hour:
+		n, unit = int(d/time.Hour), "hour"
+	case d < 30*24*time.Hour:
+		n, unit = int(d/(24*time.Hour)), "day"
+	case d < 12*30*24*time.Hour:
+		n, unit = int(d/(30*24*time.Hour)), "month"
+	default:
+		// Twelve 30-day months are 5 days short of a year, so d can be under
+		// 365 days here.
+		n, unit = max(int(d/(365*24*time.Hour)), 1), "year"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s ago", n, unit)
+}

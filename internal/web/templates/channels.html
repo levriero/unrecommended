@@ -1,0 +1,22 @@
+{{template "head" "Channels"}}
+<h2>Add a channel</h2>
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="/channels">
+<p><input name="url" size="60" placeholder="https://www.youtube.com/@name" value="{{.URL}}" required></p>
+<p>
+<label><input type="radio" name="tier" value="subscribed"{{if eq .Tier "subscribed"}} checked{{end}}> Subscribed</label>
+<label><input type="radio" name="tier" value="followed"{{if eq .Tier "followed"}} checked{{end}}> Followed</label>
+</p>
+<p><button>Add</button></p>
+</form>
+<h2>Channels</h2>
+{{if .Channels}}<table>
+<tr><th>Channel</th><th>Tier</th><th>Last refreshed</th><th>Error</th></tr>
+{{range $c := .Channels}}<tr>
+<td><a href="https://www.youtube.com/channel/{{.ID}}">{{.Name}}</a></td>
+<td>{{.Tier}}</td>
+<td>{{ago .LastSuccess}}</td>
+<td>{{with .LastError}}{{.}} (failing since {{ago $c.FailingSince}}){{end}}</td>
+</tr>
+{{end}}</table>{{else}}<p class="empty">No channels yet.</p>{{end}}
+{{template "foot"}}

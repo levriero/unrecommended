@@ -1,0 +1,108 @@
+// Command unrecommended serves a home page of new videos from chosen YouTube
+// channels on port 8080, keeping its state in unrecommended.db in the working
+// directory. It refreshes the channels' feeds when it starts and every 30
+// minutes after that.
+//
+// Usage:
+//
+//	unrecommended [-dev]
+//
+// The -dev flag runs a development instance that can run alongside the normal
+// one: it serves on port 8081, keeps its state in unrecommended-dev.db, and
+// adds channels with the videos already in their feed unseen, so the home
+// page fills straight away.
+//
+// The app answers requests for IP addresses, "localhost" and names ending in
+// ".localhost". To use it through another host name, such as
+// "unrecommended.lan", list the name in UNRECOMMENDED_ALLOWED_HOSTS, separated
+// by commas from any others. The app replies 400 Bad Request to requests for
+// any other host, which blocks DNS rebinding.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/levriero/unrecommended/internal/channelurl"
+	"github.com/levriero/unrecommended/internal/feed"
+	"github.com/levriero/unrecommended/internal/refresh"
+	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/web"
+)
+
+func main() {
+	dev := flag.Bool("dev", false, "run a development instance on :8081 with unrecommended-dev.db, adding channels with their videos unseen")
+	flag.Parse()
+	if err := run(*dev); err != nil {
+		slog.Error("exiting", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(dev bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	addr, dbPath := ":8080", "unrecommended.db"
+	if dev {
+		addr, dbPath = ":8081", "unrecommended-dev.db"
+	}
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	feeds := &feed.Client{}
+	var allowedHosts []string
+	for h := range strings.SplitSeq(os.Getenv("UNRECOMMENDED_ALLOWED_HOSTS"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			allowedHosts = append(allowedHosts, h)
+		}
+	}
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { (&refresh.Refresher{Store: st, Feeds: feeds}).Run(ctx) })
+
+	srv := &http.Server{
+		Handler: (&web.Server{
+			Store:        st,
+			Feeds:        feeds,
+			Resolver:     &channelurl.Resolver{},
+			AllowedHosts: allowedHosts,
+			Dev:          dev,
+		}).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	wg.Go(func() {
+		<-ctx.Done()
+		// Adding a channel waits for Fetch, which retries a failing feed, so
+		// give requests in progress up to a minute to finish.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			slog.Error("shutting down HTTP server", "err", err)
+		}
+	})
+	slog.Info("listening", "addr", ln.Addr().String(), "db", dbPath, "allowed_hosts", allowedHosts, "dev", dev)
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		stop()
+		return err
+	}
+	return nil
+}

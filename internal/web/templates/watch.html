@@ -1,0 +1,5 @@
+{{template "head" .Title}}
+<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+<h2>{{.Title}}</h2>
+<p>{{.ChannelName}} · {{ago .Published}} · <a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube</a></p>
+{{template "foot"}}
