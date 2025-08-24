@@ -1,10 +1,12 @@
 // Package web serves the app's pages: the home page grid of new videos, a
-// Watch page for each video and a Channels page for adding channels.
+// Watch page for each video, a Recently seen page for undoing opens and
+// dismissals, and a Channels page for adding channels.
 package web
 
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -27,6 +29,12 @@ var templateFS embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"ago": func(t time.Time) string { return ago(t, time.Now()) },
+	"cards": func(videos []store.Video, action string) any {
+		return struct {
+			Videos []store.Video
+			Action string
+		}{videos, action}
+	},
 }).ParseFS(templateFS, "templates/*.html"))
 
 // A Server handles the app's HTTP requests. Store, Feeds and Resolver must
@@ -60,6 +68,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /watch/{id}", s.watch)
 	mux.HandleFunc("POST /videos/{id}/open", s.open)
+	mux.HandleFunc("POST /videos/{id}/dismiss", s.dismiss)
+	mux.HandleFunc("POST /videos/{id}/unseen", s.unseen)
+	mux.HandleFunc("GET /seen", s.seen)
 	mux.HandleFunc("GET /channels", s.channels)
 	mux.HandleFunc("POST /channels", s.addChannel)
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
@@ -125,17 +136,47 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) open(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	err := s.Store.MarkSeen(r.Context(), id)
+	s.updateVideo(w, r, s.Store.MarkSeen, "/watch/"+url.PathEscape(r.PathValue("id")), "")
+}
+
+func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
+	s.updateVideo(w, r, s.Store.Dismiss, "/",
+		"Only unseen videos from subscribed channels can be dismissed.")
+}
+
+func (s *Server) unseen(w http.ResponseWriter, r *http.Request) {
+	s.updateVideo(w, r, s.Store.MarkUnseen, "/seen",
+		"Only videos you opened or dismissed can be marked unseen.")
+}
+
+// updateVideo calls update with the video ID in the request's path and
+// redirects to location. It replies 404 Not Found if there is no such video,
+// and 409 Conflict with the message refused if update returns an error
+// wrapping store.ErrNotAllowed.
+func (s *Server) updateVideo(w http.ResponseWriter, r *http.Request, update func(context.Context, string) error, location, refused string) {
+	err := update(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(w, r)
+		return
+	}
+	if errors.Is(err, store.ErrNotAllowed) {
+		http.Error(w, refused, http.StatusConflict)
 		return
 	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/watch/"+url.PathEscape(id), http.StatusSeeOther)
+	http.Redirect(w, r, location, http.StatusSeeOther)
+}
+
+func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
+	videos, err := s.Store.RecentlySeen(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "seen.html", videos)
 }
 
 type channelsPage struct {

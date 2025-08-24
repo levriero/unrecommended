@@ -259,6 +259,7 @@ func TestNotFound(t *testing.T) {
 			return s.RecordFetchError(ctx, chanA, errors.New("boom"))
 		},
 		"MarkSeen":   func() error { return s.MarkSeen(ctx, "nope") },
+		"Dismiss":    func() error { return s.Dismiss(ctx, "nope") },
 		"MarkUnseen": func() error { return s.MarkUnseen(ctx, "nope") },
 	} {
 		if err := call(); !errors.Is(err, store.ErrNotFound) {
@@ -371,6 +372,69 @@ func TestMarkSeenAndUnseen(t *testing.T) {
 		checkSubscriptions(t, s, "v2", "v3")
 		checkRecentlySeen(t, s, "v1")
 	})
+}
+
+func TestMarkSeenLeavesBacklogSeenByApp(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("backlog", day)), store.Subscribed)
+
+	markSeen(t, s, "backlog")
+	checkRecentlySeen(t, s)
+	if err := s.MarkUnseen(t.Context(), "backlog"); !errors.Is(err, store.ErrNotAllowed) {
+		t.Errorf("MarkUnseen(backlog) after MarkSeen error = %v, want ErrNotAllowed", err)
+	}
+}
+
+func TestDismiss(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A", video("backlog", 2*day)), store.Subscribed)
+		recordFetch(t, s, newFeed(chanA, "A", video("v1", day), video("backlog", 2*day)))
+		addChannel(t, s, newFeed(chanB, "B"), store.Followed)
+		recordFetch(t, s, newFeed(chanB, "B", video("f1", day)))
+
+		if err := s.Dismiss(t.Context(), "v1"); err != nil {
+			t.Fatalf("Dismiss(v1) error = %v", err)
+		}
+		checkSubscriptions(t, s)
+		checkRecentlySeen(t, s, "v1")
+		dismissed, err := s.Video(t.Context(), "v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// A resubmitted form dismisses the video a second time.
+		time.Sleep(time.Minute)
+		if err := s.Dismiss(t.Context(), "v1"); err != nil {
+			t.Errorf("Dismiss(v1) again error = %v, want nil", err)
+		}
+		if v, err := s.Video(t.Context(), "v1"); err != nil || !v.SeenAt.Equal(dismissed.SeenAt) {
+			t.Errorf("after a second Dismiss, SeenAt = %v, %v, want %v unchanged", v.SeenAt, err, dismissed.SeenAt)
+		}
+
+		for _, id := range []string{"backlog", "f1"} {
+			if err := s.Dismiss(t.Context(), id); !errors.Is(err, store.ErrNotAllowed) {
+				t.Errorf("Dismiss(%s) error = %v, want ErrNotAllowed", id, err)
+			}
+		}
+		checkRecentlySeen(t, s, "v1")
+		checkFollowing(t, s, "f1")
+	})
+}
+
+func TestMarkUnseenOnlyUserSeen(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("backlog", 2*day)), store.Subscribed)
+	recordFetch(t, s, newFeed(chanA, "A", video("v1", day), video("backlog", 2*day)))
+
+	if err := s.MarkUnseen(t.Context(), "backlog"); !errors.Is(err, store.ErrNotAllowed) {
+		t.Errorf("MarkUnseen(backlog) error = %v, want ErrNotAllowed", err)
+	}
+	// A resubmitted form asks to mark v1 unseen when it already is.
+	if err := s.MarkUnseen(t.Context(), "v1"); err != nil {
+		t.Errorf("MarkUnseen(v1) of an unseen video error = %v, want nil", err)
+	}
+	checkSubscriptions(t, s, "v1")
 }
 
 func TestSetTier(t *testing.T) {

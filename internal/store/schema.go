@@ -12,8 +12,9 @@ import (
 // the end and never edit one that has been released.
 //
 // Times are stored as Unix milliseconds. A video's seen_by is 'user' if it was
-// marked seen through MarkSeen and 'app' if the store marked it seen itself.
-// Its in_feed is 1 if the channel's latest successful fetch listed it.
+// marked seen through MarkSeen or Dismiss and 'app' if the store marked it
+// seen itself. Its in_feed is 1 if the channel's latest successful fetch
+// listed it.
 var migrations = []string{
 	`CREATE TABLE channel (
 		id              TEXT NOT NULL PRIMARY KEY,
