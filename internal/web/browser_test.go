@@ -1,0 +1,278 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/chromedp"
+
+	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/web"
+)
+
+// A browser is a tab in headless Chrome that shows pages from a test server.
+type browser struct {
+	t   *testing.T
+	ctx context.Context
+	url string
+}
+
+// newBrowser starts srv on a test server and opens a tab in headless Chrome
+// for it. It skips the test with -short or if Chrome isn't installed.
+func newBrowser(t *testing.T, srv *web.Server) *browser {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping browser test in short mode")
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		// Chrome fails to resolve every host except 127.0.0.1, where the test
+		// server listens, so pages never reach YouTube. The rule applies to IP
+		// addresses as well as names.
+		chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"),
+		chromedp.Flag("no-proxy-server", true),
+	)
+	allocCtx, cancel := chromedp.NewExecAllocator(t.Context(), opts...)
+	t.Cleanup(cancel)
+	ctx, cancel := chromedp.NewContext(allocCtx)
+	t.Cleanup(cancel)
+	// chromedp ties Chrome's process to the context of the first Run, so start
+	// Chrome here with ctx rather than in a step that has a timeout.
+	if err := chromedp.Run(ctx); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			t.Skip("skipping browser test: Chrome isn't installed")
+		}
+		t.Fatalf("starting Chrome: %v", err)
+	}
+	return &browser{t, ctx, ts.URL}
+}
+
+// timeout limits each step, so that a click that doesn't navigate fails the
+// test instead of blocking until go test times out.
+func (b *browser) timeout() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(b.ctx, 10*time.Second)
+}
+
+func (b *browser) open(path string) {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	resp, err := chromedp.RunResponse(ctx, chromedp.Navigate(b.url+path))
+	if err != nil {
+		b.t.Fatalf("opening %s: %v", path, err)
+	}
+	if resp.Status != http.StatusOK {
+		b.t.Fatalf("opening %s: status %d, want 200", path, resp.Status)
+	}
+}
+
+// click clicks the element that matches the CSS selector sel, for an element
+// that doesn't load a page, such as a radio button.
+func (b *browser) click(sel string) {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	if err := chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery)); err != nil {
+		b.t.Fatalf("clicking %s: %v", sel, err)
+	}
+}
+
+// follow clicks the link or button that matches the CSS selector sel, waits
+// for the page it leads to and returns that page's status.
+func (b *browser) follow(sel string) int64 {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	resp, err := chromedp.RunResponse(ctx, chromedp.Click(sel, chromedp.ByQuery))
+	if err != nil {
+		b.t.Fatalf("clicking %s: %v", sel, err)
+	}
+	return resp.Status
+}
+
+// followTo is like follow, and fails the test unless the page it leads to is
+// path with status 200.
+func (b *browser) followTo(sel, path string) {
+	b.t.Helper()
+	if status := b.follow(sel); status != http.StatusOK || b.path() != path {
+		b.t.Fatalf("after clicking %s, page is %q with status %d, want %s with 200", sel, b.path(), status, path)
+	}
+}
+
+func (b *browser) typeInto(sel, text string) {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	if err := chromedp.Run(ctx, chromedp.SendKeys(sel, text, chromedp.ByQuery)); err != nil {
+		b.t.Fatalf("typing into %s: %v", sel, err)
+	}
+}
+
+func (b *browser) path() string {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	var loc string
+	if err := chromedp.Run(ctx, chromedp.Location(&loc)); err != nil {
+		b.t.Fatal(err)
+	}
+	return strings.TrimPrefix(loc, b.url)
+}
+
+func (b *browser) has(sel string) bool {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	var nodes []*cdp.Node
+	if err := chromedp.Run(ctx, chromedp.Nodes(sel, &nodes, chromedp.ByQuery, chromedp.AtLeast(0))); err != nil {
+		b.t.Fatalf("looking for %s: %v", sel, err)
+	}
+	return len(nodes) > 0
+}
+
+// text returns the visible text of the element that matches the CSS selector
+// sel.
+func (b *browser) text(sel string) string {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	var s string
+	if err := chromedp.Run(ctx, chromedp.Text(sel, &s, chromedp.ByQuery)); err != nil {
+		b.t.Fatalf("reading the text of %s: %v", sel, err)
+	}
+	return s
+}
+
+func (b *browser) value(sel string) string {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	var v string
+	if err := chromedp.Run(ctx, chromedp.Value(sel, &v, chromedp.ByQuery)); err != nil {
+		b.t.Fatalf("reading the value of %s: %v", sel, err)
+	}
+	return v
+}
+
+var screenshots = flag.String("screenshots", "", "save the browser tests' screenshots in `dir`")
+
+// screenshot saves the whole page as a PNG file named after the test and name
+// in the directory given by -screenshots. Without the flag it does nothing.
+func (b *browser) screenshot(name string) {
+	b.t.Helper()
+	if *screenshots == "" {
+		return
+	}
+	ctx, cancel := b.timeout()
+	defer cancel()
+	var png []byte
+	if err := chromedp.Run(ctx, chromedp.FullScreenshot(&png, 100)); err != nil {
+		b.t.Fatalf("screenshot %s: %v", name, err)
+	}
+	file := strings.ReplaceAll(b.t.Name(), "/", "_") + "-" + name + ".png"
+	if err := os.WriteFile(filepath.Join(*screenshots, file), png, 0o644); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func openButton(id string) string {
+	return `form[action="/videos/` + id + `/open"] button`
+}
+
+func dismissButton(id string) string {
+	return `form[action="/videos/` + id + `/dismiss"] button`
+}
+
+func unseenButton(id string) string {
+	return `form[action="/videos/` + id + `/unseen"] button`
+}
+
+func TestBrowserDismissAndMarkUnseen(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.open("/")
+	b.screenshot("home")
+	b.followTo(dismissButton(newestVideo), "/")
+	if b.has(openButton(newestVideo)) {
+		t.Errorf("home page still shows %s after Dismiss", newestVideo)
+	}
+
+	b.followTo(`nav a[href="/seen"]`, "/seen")
+	b.screenshot("seen")
+	if !b.has(openButton(newestVideo)) {
+		t.Fatalf("Recently seen doesn't show dismissed video %s", newestVideo)
+	}
+	b.followTo(unseenButton(newestVideo), "/seen")
+	if b.has(openButton(newestVideo)) {
+		t.Errorf("Recently seen still shows %s after Mark unseen", newestVideo)
+	}
+	if text := b.text("body"); !strings.Contains(text, "Nothing seen recently.") {
+		t.Errorf("empty Recently seen page doesn't say it is empty:\n%s", text)
+	}
+
+	b.followTo(`nav a[href="/"]`, "/")
+	if !b.has(openButton(newestVideo)) {
+		t.Errorf("home page doesn't show %s after Mark unseen", newestVideo)
+	}
+}
+
+func TestBrowserOpenVideo(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.open("/")
+	b.followTo(openButton(newestVideo), "/watch/"+newestVideo)
+	b.screenshot("watch")
+	embed := `iframe[src="https://www.youtube-nocookie.com/embed/` + newestVideo + `"]`
+	if !b.has(embed) {
+		t.Errorf("Watch page has no %s", embed)
+	}
+
+	b.followTo(`nav a[href="/"]`, "/")
+	if b.has(openButton(newestVideo)) {
+		t.Errorf("home page still shows %s after it was opened", newestVideo)
+	}
+}
+
+func TestBrowserAddChannel(t *testing.T) {
+	srv := newServer(t, false)
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, "https://www.youtube.com/@nobody")
+	if status := b.follow(`form[action="/channels"] button`); status != http.StatusBadRequest {
+		t.Errorf("adding an unknown handle: status %d, want 400", status)
+	}
+	b.screenshot("error")
+	if text := b.text("body"); !strings.Contains(text, "isn't a YouTube channel") {
+		t.Errorf("Channels page doesn't explain the error:\n%s", text)
+	}
+	if got := b.value(`input[name="url"]`); got != "https://www.youtube.com/@nobody" {
+		t.Errorf("after the error, URL field holds %q, want the rejected URL", got)
+	}
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, channelURL)
+	b.click(`input[name="tier"][value="followed"]`)
+	b.followTo(`form[action="/channels"] button`, "/channels")
+	b.screenshot("added")
+	// innerText separates a row's cells with tabs.
+	if table := b.text("table"); !strings.Contains(table, channelName+"\tfollowed\t") {
+		t.Errorf("Channels table doesn't list %q as followed:\n%s", channelName, table)
+	}
+}
