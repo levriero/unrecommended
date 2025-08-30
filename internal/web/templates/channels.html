@@ -11,12 +11,16 @@
 </form>
 <h2>Channels</h2>
 {{if .Channels}}<table>
-<tr><th>Channel</th><th>Tier</th><th>Last refreshed</th><th>Error</th></tr>
+<tr><th>Channel</th><th>Tier</th><th>Last refreshed</th><th>Error</th><th></th></tr>
 {{range $c := .Channels}}<tr>
 <td><a href="https://www.youtube.com/channel/{{.ID}}">{{.Name}}</a></td>
 <td>{{.Tier}}</td>
 <td>{{ago .LastSuccess}}</td>
 <td>{{with .LastError}}{{.}} (failing since {{ago $c.FailingSince}}){{end}}</td>
+<td class="actions">
+<form method="post" action="/channels/{{.ID}}/tier">{{if eq .Tier "subscribed"}}<button name="tier" value="followed" aria-label="Move {{.Name}} to Followed">Move to Followed</button>{{else}}<button name="tier" value="subscribed" aria-label="Move {{.Name}} to Subscribed">Move to Subscribed</button>{{end}}</form>
+<form method="post" action="/channels/{{.ID}}/remove" onsubmit="return confirm('Remove {{.Name}} and its videos?')"><button aria-label="Remove {{.Name}}">Remove</button></form>
+</td>
 </tr>
 {{end}}</table>{{else}}<p class="empty">No channels yet.</p>{{end}}
 {{template "foot"}}

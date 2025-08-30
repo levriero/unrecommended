@@ -1,6 +1,6 @@
 // Package web serves the app's pages: the home page grid of new videos, a
 // Watch page for each video, a Recently seen page for undoing opens and
-// dismissals, and a Channels page for adding channels.
+// dismissals, and a Channels page for adding, moving and removing channels.
 package web
 
 import (
@@ -73,6 +73,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /seen", s.seen)
 	mux.HandleFunc("GET /channels", s.channels)
 	mux.HandleFunc("POST /channels", s.addChannel)
+	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
+	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
 }
 
@@ -136,25 +138,25 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) open(w http.ResponseWriter, r *http.Request) {
-	s.updateVideo(w, r, s.Store.MarkSeen, "/watch/"+url.PathEscape(r.PathValue("id")), "")
+	s.update(w, r, s.Store.MarkSeen, "/watch/"+url.PathEscape(r.PathValue("id")), "")
 }
 
 func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
-	s.updateVideo(w, r, s.Store.Dismiss, "/",
+	s.update(w, r, s.Store.Dismiss, "/",
 		"Only unseen videos from subscribed channels can be dismissed.")
 }
 
 func (s *Server) unseen(w http.ResponseWriter, r *http.Request) {
-	s.updateVideo(w, r, s.Store.MarkUnseen, "/seen",
+	s.update(w, r, s.Store.MarkUnseen, "/seen",
 		"Only videos you opened or dismissed can be marked unseen.")
 }
 
-// updateVideo calls update with the video ID in the request's path and
-// redirects to location. It replies 404 Not Found if there is no such video,
-// and 409 Conflict with the message refused if update returns an error
-// wrapping store.ErrNotAllowed.
-func (s *Server) updateVideo(w http.ResponseWriter, r *http.Request, update func(context.Context, string) error, location, refused string) {
-	err := update(r.Context(), r.PathValue("id"))
+// update calls fn with the video or channel ID in the request's path and
+// redirects to location. It replies 404 Not Found if fn returns an error
+// wrapping store.ErrNotFound, and 409 Conflict with the message refused if fn
+// returns an error wrapping store.ErrNotAllowed.
+func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, location, refused string) {
+	err := fn(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(w, r)
 		return
@@ -199,7 +201,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		page.Error = msg
 		s.renderChannels(w, r, status, page)
 	}
-	if page.Tier != store.Subscribed && page.Tier != store.Followed {
+	if !page.Tier.Valid() {
 		fail(http.StatusBadRequest, "Choose Subscribed or Followed.")
 		return
 	}
@@ -247,6 +249,21 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+}
+
+func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
+	tier := store.Tier(r.FormValue("tier"))
+	if !tier.Valid() {
+		http.Error(w, "Choose Subscribed or Followed.", http.StatusBadRequest)
+		return
+	}
+	s.update(w, r, func(ctx context.Context, id string) error {
+		return s.Store.SetTier(ctx, id, tier)
+	}, "/channels", "")
+}
+
+func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
+	s.update(w, r, s.Store.RemoveChannel, "/channels", "")
 }
 
 func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage) {

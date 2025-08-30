@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"github.com/levriero/unrecommended/internal/store"
@@ -109,6 +111,52 @@ func (b *browser) followTo(sel, path string) {
 	if status := b.follow(sel); status != http.StatusOK || b.path() != path {
 		b.t.Fatalf("after clicking %s, page is %q with status %d, want %s with 200", sel, b.path(), status, path)
 	}
+}
+
+// confirm clicks the button that matches the CSS selector sel, answers the
+// dialog that the click opens with OK if accept is true or Cancel if not, and
+// returns the dialog's message. If accept is true, confirm waits for the page
+// the click leads to and fails the test unless its status is 200.
+func (b *browser) confirm(sel string, accept bool) string {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	dialogs := make(chan string, 1)
+	chromedp.ListenTarget(ctx, func(ev any) {
+		if ev, ok := ev.(*page.EventJavascriptDialogOpening); ok {
+			select {
+			case dialogs <- ev.Message:
+			default:
+			}
+		}
+	})
+	// The click doesn't return until the dialog is answered, so it runs in
+	// its own goroutine.
+	clicked := make(chan error, 1)
+	go func() {
+		if !accept {
+			clicked <- chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery))
+			return
+		}
+		resp, err := chromedp.RunResponse(ctx, chromedp.Click(sel, chromedp.ByQuery))
+		if err == nil && resp.Status != http.StatusOK {
+			err = fmt.Errorf("status %d, want 200", resp.Status)
+		}
+		clicked <- err
+	}()
+	var msg string
+	select {
+	case msg = <-dialogs:
+	case <-ctx.Done():
+		b.t.Fatalf("waiting for a dialog after clicking %s: %v", sel, ctx.Err())
+	}
+	if err := chromedp.Run(ctx, page.HandleJavaScriptDialog(accept)); err != nil {
+		b.t.Fatalf("answering the dialog after clicking %s: %v", sel, err)
+	}
+	if err := <-clicked; err != nil {
+		b.t.Fatalf("clicking %s: %v", sel, err)
+	}
+	return msg
 }
 
 func (b *browser) typeInto(sel, text string) {
@@ -274,5 +322,52 @@ func TestBrowserAddChannel(t *testing.T) {
 	// innerText separates a row's cells with tabs.
 	if table := b.text("table"); !strings.Contains(table, channelName+"\tfollowed\t") {
 		t.Errorf("Channels table doesn't list %q as followed:\n%s", channelName, table)
+	}
+}
+
+func tierButton(id string) string {
+	return `form[action="/channels/` + id + `/tier"] button`
+}
+
+func removeButton(id string) string {
+	return `form[action="/channels/` + id + `/remove"] button`
+}
+
+func TestBrowserChangeTierAndRemoveChannel(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.screenshot("subscribed")
+	if got := b.text(tierButton(channelID)); got != "Move to Followed" {
+		t.Errorf("tier button of a subscribed channel says %q, want %q", got, "Move to Followed")
+	}
+	b.followTo(tierButton(channelID), "/channels")
+	b.screenshot("followed")
+	if table := b.text("table"); !strings.Contains(table, channelName+"\tfollowed\t") {
+		t.Errorf("after Move to Followed, Channels table doesn't list %q as followed:\n%s", channelName, table)
+	}
+	if got := b.text(tierButton(channelID)); got != "Move to Subscribed" {
+		t.Errorf("tier button of a followed channel says %q, want %q", got, "Move to Subscribed")
+	}
+
+	if msg := b.confirm(removeButton(channelID), false); !strings.Contains(msg, channelName) {
+		t.Errorf("Remove asks %q, want a question that names %q", msg, channelName)
+	}
+	if !b.has(removeButton(channelID)) {
+		t.Fatalf("Channels page doesn't list %q after Remove was cancelled", channelName)
+	}
+
+	b.confirm(removeButton(channelID), true)
+	if b.path() != "/channels" {
+		t.Errorf("after Remove, page is %q, want /channels", b.path())
+	}
+	b.screenshot("removed")
+	if b.has(removeButton(channelID)) {
+		t.Errorf("Channels page still lists %q after Remove", channelName)
+	}
+	if text := b.text("body"); !strings.Contains(text, "No channels yet.") {
+		t.Errorf("Channels page with no channels doesn't say so:\n%s", text)
 	}
 }

@@ -47,7 +47,8 @@ const (
 	Followed Tier = "followed"
 )
 
-func (t Tier) valid() bool { return t == Subscribed || t == Followed }
+// Valid reports whether t is Subscribed or Followed.
+func (t Tier) Valid() bool { return t == Subscribed || t == Followed }
 
 // A Channel is a YouTube channel the app reads videos from.
 type Channel struct {
@@ -155,7 +156,7 @@ const (
 // error wrapping a *DuplicateChannelError if the store already has the
 // channel.
 func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, backlog Backlog) (Channel, error) {
-	if !tier.valid() {
+	if !tier.Valid() {
 		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
 	}
 	now := time.Now().UnixMilli()
@@ -221,7 +222,7 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 // SetTier returns an error if tier isn't Subscribed or Followed, and an error
 // wrapping ErrNotFound if the store doesn't have the channel.
 func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
-	if !tier.valid() {
+	if !tier.Valid() {
 		return fmt.Errorf("store: set tier of %s: invalid tier %q", id, tier)
 	}
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {

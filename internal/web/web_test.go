@@ -347,6 +347,84 @@ func TestOpenBacklogVideo(t *testing.T) {
 	}
 }
 
+func setTier(t *testing.T, srv *web.Server, id string, tier store.Tier) response {
+	t.Helper()
+	return do(t, srv, http.MethodPost, "/channels/"+id+"/tier", url.Values{"tier": {string(tier)}})
+}
+
+func channelTier(t *testing.T, srv *web.Server, id string) store.Tier {
+	t.Helper()
+	c, err := srv.Store.Channel(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Tier
+}
+
+func TestSetTier(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
+		t.Fatalf("before the tier change, GET / doesn't list %s", newestVideo)
+	}
+
+	resp := setTier(t, srv, channelID, store.Followed)
+	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
+		t.Fatalf("POST tier = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	}
+	if got := channelTier(t, srv, channelID); got != store.Followed {
+		t.Errorf("after moving the channel to Followed, its tier is %q", got)
+	}
+	// The captured feed's videos are older than the follow window, so they
+	// leave the home page when the channel becomes followed, and don't come
+	// back when it is subscribed again.
+	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
+		t.Errorf("GET / lists %s after its channel moved to Followed", newestVideo)
+	}
+
+	setTier(t, srv, channelID, store.Subscribed)
+	if got := channelTier(t, srv, channelID); got != store.Subscribed {
+		t.Errorf("after moving the channel back to Subscribed, its tier is %q", got)
+	}
+	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
+		t.Errorf("GET / lists %s, which dropped off while its channel was followed", newestVideo)
+	}
+}
+
+func TestSetTierRejectsInvalidTier(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+
+	if resp := setTier(t, srv, channelID, "favourite"); resp.status != http.StatusBadRequest {
+		t.Errorf("POST tier with an invalid tier = %d, want 400", resp.status)
+	}
+	if got := channelTier(t, srv, channelID); got != store.Subscribed {
+		t.Errorf("after a rejected tier change, the channel's tier is %q, want subscribed", got)
+	}
+}
+
+func TestRemoveChannel(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
+		t.Fatalf("before the removal, GET / doesn't list %s", newestVideo)
+	}
+
+	resp := do(t, srv, http.MethodPost, "/channels/"+channelID+"/remove", url.Values{})
+	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
+		t.Fatalf("POST remove = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	}
+	if resp := do(t, srv, http.MethodGet, "/channels", nil); strings.Contains(resp.body, channelName) {
+		t.Errorf("GET /channels still lists %q after it was removed", channelName)
+	}
+	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
+		t.Errorf("GET / still lists %s after its channel was removed", newestVideo)
+	}
+	if resp := do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil); resp.status != http.StatusNotFound {
+		t.Errorf("GET /watch/%s after its channel was removed = %d, want 404", newestVideo, resp.status)
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	srv := newServer(t, false)
 	for _, tt := range []struct{ method, target string }{
@@ -354,9 +432,11 @@ func TestNotFound(t *testing.T) {
 		{http.MethodPost, "/videos/nope/open"},
 		{http.MethodPost, "/videos/nope/dismiss"},
 		{http.MethodPost, "/videos/nope/unseen"},
+		{http.MethodPost, "/channels/UCnope/tier"},
+		{http.MethodPost, "/channels/UCnope/remove"},
 		{http.MethodGet, "/nope"},
 	} {
-		if resp := do(t, srv, tt.method, tt.target, url.Values{}); resp.status != http.StatusNotFound {
+		if resp := do(t, srv, tt.method, tt.target, url.Values{"tier": {"followed"}}); resp.status != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404", tt.method, tt.target, resp.status)
 		}
 	}
