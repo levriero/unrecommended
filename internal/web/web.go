@@ -7,10 +7,13 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,8 +30,27 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
+//go:embed static
+var staticFS embed.FS
+
+// staticVersions maps the name of each file in static, such as "style.css",
+// to a hash of its contents.
+var staticVersions = hashStatic()
+
+var staticFiles = http.FileServerFS(staticFS)
+
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"ago": func(t time.Time) string { return ago(t, time.Now()) },
+	"page": func(title, path string) any {
+		return struct{ Title, Path string }{title, path}
+	},
+	"static": func(name string) (string, error) {
+		v, ok := staticVersions[name]
+		if !ok {
+			return "", fmt.Errorf("no static file %q", name)
+		}
+		return "/static/" + name + "?v=" + v, nil
+	},
 	"cards": func(videos []store.Video, action string) any {
 		return struct {
 			Videos []store.Video
@@ -75,7 +97,47 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /channels", s.addChannel)
 	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
+	mux.HandleFunc("GET /static/", serveStatic)
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func hashStatic() map[string]string {
+	versions := make(map[string]string)
+	err := fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := staticFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		versions[strings.TrimPrefix(path, "static/")] = hex.EncodeToString(sum[:8])
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	return versions
+}
+
+// serveStatic serves a file from static. A request whose v parameter matches
+// the file's hash, as in the URLs the static template function writes, can be
+// cached for a year, because a new build that changes the file changes the
+// URL. Any other request must be revalidated.
+func serveStatic(w http.ResponseWriter, r *http.Request) {
+	v, ok := staticVersions[strings.TrimPrefix(r.URL.Path, "/static/")]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("ETag", `"`+v+`"`)
+	if r.URL.Query().Get("v") == v {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	staticFiles.ServeHTTP(w, r)
 }
 
 func (s *Server) checkHost(next http.Handler) http.Handler {

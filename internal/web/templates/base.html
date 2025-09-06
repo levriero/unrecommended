@@ -1,44 +1,55 @@
-{{define "head"}}<!doctype html>
+{{define "head" -}}
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="strict-origin-when-cross-origin">
-<title>{{.}} · Unrecommended</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 1400px; padding: 0 1rem 2rem; background: #111; color: #eee; }
-a { color: #8ab4f8; }
-nav { display: flex; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid #333; margin-bottom: 1rem; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
-.card .open { all: unset; cursor: pointer; display: block; width: 100%; }
-.card .open:focus-visible { outline: 2px solid #8ab4f8; outline-offset: 4px; border-radius: 8px; }
-.card .action { margin-top: .4rem; background: #333; color: #eee; border: 0; border-radius: 4px; padding: .2rem .6rem; cursor: pointer; }
-.card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: #222; }
-.card .title { font-weight: 600; margin: .4rem 0 .2rem; }
-.card .meta { color: #aaa; font-size: .9rem; }
-.empty { color: #aaa; }
-.error { background: #5c1d1d; padding: .5rem 1rem; border-radius: 4px; }
-iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; }
-table { border-collapse: collapse; } td, th { text-align: left; padding: .3rem 1rem .3rem 0; vertical-align: top; }
-.actions { white-space: nowrap; } .actions form { display: inline; }
-</style>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="referrer" content="strict-origin-when-cross-origin">
+	<title>{{.Title}} · Unrecommended</title>
+	<link rel="stylesheet" href="{{static "style.css"}}">
 </head>
 <body>
-<nav><a href="/">Home</a><a href="/seen">Recently seen</a><a href="/channels">Channels</a></nav>
+<nav>
+	<span class="brand">Unrecommended</span>
+	<a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Home</a>
+	<a href="/seen"{{if eq .Path "/seen"}} aria-current="page"{{end}}>Recently seen</a>
+	<a href="/channels"{{if eq .Path "/channels"}} aria-current="page"{{end}}>Channels</a>
+</nav>
+<main>
 {{end}}
 
-{{define "foot"}}</body>
+{{define "foot" -}}
+</main>
+</body>
 </html>
 {{end}}
 
-{{define "grid"}}<div class="grid">
-{{range .Videos}}<div class="card">
-<form method="post" action="/videos/{{.ID}}/open"><button class="open">
-<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy">
-<div class="title">{{.Title}}</div>
-<div class="meta">{{.ChannelName}} · {{ago .Published}}</div>
-</button></form>
-{{if eq $.Action "dismiss"}}<form method="post" action="/videos/{{.ID}}/dismiss"><button class="action" aria-label="Dismiss {{.Title}}">Dismiss</button></form>
-{{else if eq $.Action "unseen"}}<form method="post" action="/videos/{{.ID}}/unseen"><button class="action" aria-label="Mark {{.Title}} unseen">Mark unseen</button></form>
-{{end}}</div>
-{{end}}</div>{{end}}
+{{define "grid" -}}
+<div class="grid">
+	{{range .Videos}}
+		<div class="card">
+			<form method="post" action="/videos/{{.ID}}/open">
+				<button class="open">
+					<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy">
+					<span class="title">{{.Title}}</span>
+				</button>
+			</form>
+			<div class="footer">
+				<span class="meta">
+					<span class="channel" title="{{.ChannelName}}">{{.ChannelName}}</span>
+					<span class="published">· {{ago .Published}}</span>
+				</span>
+				{{if eq $.Action "dismiss"}}
+					<form method="post" action="/videos/{{.ID}}/dismiss">
+						<button aria-label="Mark {{.Title}} seen">Mark seen</button>
+					</form>
+				{{else if eq $.Action "unseen"}}
+					<form method="post" action="/videos/{{.ID}}/unseen">
+						<button aria-label="Mark {{.Title}} unseen">Mark unseen</button>
+					</form>
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+</div>
+{{end}}
