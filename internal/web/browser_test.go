@@ -58,7 +58,32 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 		}
 		t.Fatalf("starting Chrome: %v", err)
 	}
-	return &browser{t, ctx, ts.URL}
+	b := &browser{t, ctx, ts.URL}
+	b.resize(1280, 720)
+	return b
+}
+
+// resize sets the size of the browser's viewport in CSS pixels. Options such
+// as chromedp.EmulateTouch change how the browser presents itself to pages.
+func (b *browser) resize(width, height int64, opts ...chromedp.EmulateViewportOption) {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, height, opts...)); err != nil {
+		b.t.Fatalf("resizing the viewport to %dx%d: %v", width, height, err)
+	}
+}
+
+// eval returns the value of the JavaScript expression js on the current page.
+func eval[T any](b *browser, js string) T {
+	b.t.Helper()
+	ctx, cancel := b.timeout()
+	defer cancel()
+	var v T
+	if err := chromedp.Run(ctx, chromedp.Evaluate(js, &v)); err != nil {
+		b.t.Fatalf("evaluating %s: %v", js, err)
+	}
+	return v
 }
 
 // timeout limits each step, so that a click that doesn't navigate fails the
@@ -247,6 +272,50 @@ func unseenButton(id string) string {
 	return `form[action="/videos/` + id + `/unseen"] button`
 }
 
+// checkCardAction checks that the action button sel on the card for video id
+// reads want, sits below the card's thumbnail so that a tap on the thumbnail
+// can't hit it, and is at least 24 pixels square, the minimum target size in
+// WCAG 2.2. It also checks that the card shows its channel, publish time and
+// action on one line, with the time in full, and that everything under the
+// thumbnail is less than half as tall as the thumbnail.
+func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
+	t.Helper()
+	if got := b.text(sel); got != want {
+		t.Errorf("action on %s says %q, want %q", id, got, want)
+	}
+	open := `form[action="/videos/` + id + `/open"]`
+	js := fmt.Sprintf(`(() => {
+		const button = document.querySelector(%[1]q).getBoundingClientRect();
+		const thumb = document.querySelector(%[2]q).getBoundingClientRect();
+		return button.top >= thumb.bottom && button.width >= 24 && button.height >= 24;
+	})()`, sel, open+" img")
+	if !eval[bool](b, js) {
+		t.Errorf("action on %s overlaps the thumbnail or is smaller than 24x24", id)
+	}
+	js = fmt.Sprintf(`(() => {
+		const card = document.querySelector(%[1]q).parentElement;
+		const oneLine = el => el.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(el).lineHeight);
+		const channel = card.querySelector(".channel");
+		const time = card.querySelector(".published");
+		const c = channel.getBoundingClientRect(), t = time.getBoundingClientRect();
+		const button = document.querySelector(%[2]q).getBoundingClientRect();
+		return oneLine(channel) && oneLine(time) && Math.abs(c.top - t.top) < 1 &&
+			button.top <= t.top && button.bottom >= t.bottom &&
+			time.scrollWidth <= time.clientWidth;
+	})()`, open, sel)
+	if !eval[bool](b, js) {
+		t.Errorf("on the card for %s, the channel, publish time and action aren't on one line, or the time is cut off", id)
+	}
+	js = fmt.Sprintf(`(() => {
+		const card = document.querySelector(%q).parentElement.getBoundingClientRect();
+		const thumb = document.querySelector(%q).getBoundingClientRect();
+		return card.bottom - thumb.bottom < thumb.height / 2;
+	})()`, open, open+" img")
+	if !eval[bool](b, js) {
+		t.Errorf("on the card for %s, the text under the thumbnail is at least half the thumbnail's height", id)
+	}
+}
+
 func TestBrowserDismissAndMarkUnseen(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
@@ -254,6 +323,7 @@ func TestBrowserDismissAndMarkUnseen(t *testing.T) {
 
 	b.open("/")
 	b.screenshot("home")
+	checkCardAction(t, b, newestVideo, dismissButton(newestVideo), "Mark seen")
 	b.followTo(dismissButton(newestVideo), "/")
 	if b.has(openButton(newestVideo)) {
 		t.Errorf("home page still shows %s after Dismiss", newestVideo)
@@ -264,6 +334,7 @@ func TestBrowserDismissAndMarkUnseen(t *testing.T) {
 	if !b.has(openButton(newestVideo)) {
 		t.Fatalf("Recently seen doesn't show dismissed video %s", newestVideo)
 	}
+	checkCardAction(t, b, newestVideo, unseenButton(newestVideo), "Mark unseen")
 	b.followTo(unseenButton(newestVideo), "/seen")
 	if b.has(openButton(newestVideo)) {
 		t.Errorf("Recently seen still shows %s after Mark unseen", newestVideo)
@@ -289,6 +360,9 @@ func TestBrowserOpenVideo(t *testing.T) {
 	embed := `iframe[src="https://www.youtube-nocookie.com/embed/` + newestVideo + `"]`
 	if !b.has(embed) {
 		t.Errorf("Watch page has no %s", embed)
+	}
+	if !eval[bool](b, `document.querySelector("iframe").getBoundingClientRect().bottom <= innerHeight`) {
+		t.Errorf("Watch page player doesn't fit in a 1280x720 viewport")
 	}
 
 	b.followTo(`nav a[href="/"]`, "/")
@@ -369,5 +443,50 @@ func TestBrowserChangeTierAndRemoveChannel(t *testing.T) {
 	}
 	if text := b.text("body"); !strings.Contains(text, "No channels yet.") {
 		t.Errorf("Channels page with no channels doesn't say so:\n%s", text)
+	}
+}
+
+func TestBrowserNavMarksCurrentPage(t *testing.T) {
+	srv := newServer(t, false)
+	b := newBrowser(t, srv)
+	for _, tt := range []struct{ path, link string }{
+		{"/", "Home"},
+		{"/seen", "Recently seen"},
+		{"/channels", "Channels"},
+	} {
+		b.open(tt.path)
+		current := `nav a[aria-current="page"]`
+		if !b.has(current) {
+			t.Errorf("nav on %s marks no link as the current page", tt.path)
+			continue
+		}
+		if got := b.text(current); got != tt.link {
+			t.Errorf("nav on %s marks %q as the current page, want %q", tt.path, got, tt.link)
+		}
+	}
+}
+
+func TestBrowserPhoneWidth(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+	b.resize(390, 844, chromedp.EmulateTouch)
+	for _, tt := range []struct{ path, name string }{
+		{"/", "home"},
+		{"/seen", "seen"},
+		{"/channels", "channels"},
+		{"/watch/" + newestVideo, "watch"},
+	} {
+		b.open(tt.path)
+		b.screenshot("phone-" + tt.name)
+		if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
+			t.Errorf("%s scrolls sideways at 390 pixels wide", tt.path)
+		}
+	}
+
+	b.open("/")
+	height := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().height`, dismissButton(newestVideo)))
+	if height < 44 {
+		t.Errorf("Mark seen on a touch screen is %v pixels tall, want at least 44", height)
 	}
 }

@@ -2,12 +2,15 @@ package web_test
 
 import (
 	"errors"
+	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -497,5 +500,50 @@ func TestAllowedHosts(t *testing.T) {
 	resp := do(t, srv, http.MethodPost, "http://evil.example:8080/channels", url.Values{"url": {channelURL}, "tier": {"subscribed"}})
 	if resp.status != http.StatusBadRequest {
 		t.Errorf("POST /channels for another host = %d, want 400", resp.status)
+	}
+}
+
+func TestStylesheet(t *testing.T) {
+	srv := newServer(t, false)
+	get := func(target string, header http.Header) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "http://localhost:8080"+target, nil)
+		maps.Copy(req.Header, header)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	m := regexp.MustCompile(`<link rel="stylesheet" href="(/static/style\.css\?v=[^"]+)">`).FindStringSubmatch(get("/", nil).Body.String())
+	if m == nil {
+		t.Fatal("home page doesn't link a versioned /static/style.css")
+	}
+	href := html.UnescapeString(m[1])
+
+	rec := get(href, nil)
+	if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || !strings.HasPrefix(ct, "text/css") {
+		t.Fatalf("GET %s = %d with Content-Type %q, want 200 with text/css", href, rec.Code, ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("GET %s has Cache-Control %q, want an immutable response", href, cc)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Errorf("GET %s has no ETag", href)
+	}
+
+	for _, target := range []string{"/static/style.css", "/static/style.css?v=old"} {
+		if cc := get(target, nil).Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("GET %s has Cache-Control %q, want no-cache", target, cc)
+		}
+	}
+	if rec := get("/static/style.css", http.Header{"If-None-Match": {etag}}); rec.Code != http.StatusNotModified {
+		t.Errorf("GET /static/style.css with the current ETag = %d, want 304", rec.Code)
+	}
+
+	for _, target := range []string{"/static/", "/static/nope.css"} {
+		if rec := get(target, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", target, rec.Code)
+		}
 	}
 }
