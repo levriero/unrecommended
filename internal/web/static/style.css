@@ -110,6 +110,10 @@ button {
 	color: var(--muted);
 }
 
+.failing {
+	color: var(--danger);
+}
+
 .error {
 	background: #5c1d1d;
 	padding: .5rem 1rem;
@@ -126,6 +130,7 @@ button {
 	.open {
 		all: unset;
 		display: block;
+		position: relative;
 		width: 100%;
 		cursor: pointer;
 
@@ -138,6 +143,21 @@ button {
 		&:hover img {
 			filter: brightness(1.15);
 		}
+
+		&:has(.seen) img {
+			opacity: .55;
+		}
+	}
+
+	.seen {
+		position: absolute;
+		top: .5rem;
+		left: .5rem;
+		padding: .1rem .45rem;
+		border-radius: 4px;
+		background: rgb(0 0 0 / .8);
+		font-size: .75rem;
+		font-weight: 600;
 	}
 
 	img {
@@ -177,6 +197,11 @@ button {
 	.channel {
 		overflow: hidden;
 		text-overflow: ellipsis;
+		color: inherit;
+
+		&:hover {
+			color: var(--text);
+		}
 	}
 
 	.published {
@@ -253,13 +278,23 @@ button {
 		font-weight: 500;
 	}
 
+	.youtube {
+		margin-left: .5rem;
+		font-size: .8125rem;
+		font-weight: normal;
+		color: var(--muted);
+
+		&:hover {
+			color: var(--text);
+		}
+	}
+
 	.tier {
 		color: var(--muted);
 	}
 
 	.failing {
 		display: block;
-		color: var(--danger);
 		font-size: .875rem;
 	}
 

@@ -437,10 +437,93 @@ func TestNotFound(t *testing.T) {
 		{http.MethodPost, "/videos/nope/unseen"},
 		{http.MethodPost, "/channels/UCnope/tier"},
 		{http.MethodPost, "/channels/UCnope/remove"},
+		{http.MethodGet, "/channels/UCnope"},
 		{http.MethodGet, "/nope"},
 	} {
 		if resp := do(t, srv, tt.method, tt.target, url.Values{"tier": {"followed"}}); resp.status != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404", tt.method, tt.target, resp.status)
+		}
+	}
+}
+
+func TestChannelLinks(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	page := `href="/channels/` + channelID + `"`
+
+	for _, path := range []string{"/", "/channels"} {
+		if resp := do(t, srv, http.MethodGet, path, nil); !strings.Contains(resp.body, page) {
+			t.Errorf("GET %s doesn't link to the channel's page\n%s", path, resp.body)
+		}
+	}
+	youtube := `href="` + channelURL + `"`
+	if resp := do(t, srv, http.MethodGet, "/channels", nil); !strings.Contains(resp.body, youtube) {
+		t.Errorf("GET /channels doesn't link to the channel on YouTube\n%s", resp.body)
+	}
+}
+
+func TestChannelPage(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	const recent = "recent00001"
+	f := &feed.Feed{ChannelID: channelID, Videos: []feed.Video{
+		{ID: recent, Title: "Recent", Published: time.Now().Add(-time.Hour)},
+		{ID: newestVideo, Title: "Backlog", Published: time.Now().Add(-48 * time.Hour)},
+	}}
+	if err := srv.Store.RecordFetch(t.Context(), f); err != nil {
+		t.Fatal(err)
+	}
+	path := "/channels/" + channelID
+
+	resp := do(t, srv, http.MethodGet, path, nil)
+	if resp.status != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200\n%s", path, resp.status, resp.body)
+	}
+	for _, want := range []string{
+		html.EscapeString(channelName),
+		`href="` + channelURL + `"`,
+		"/videos/" + recent + "/open",
+		"/videos/" + recent + "/dismiss",
+		// The page lists videos that were in the feed when the channel was
+		// added, though they never reach the home page.
+		"/videos/" + newestVideo + "/open",
+	} {
+		if !strings.Contains(resp.body, want) {
+			t.Errorf("GET %s doesn't contain %q\n%s", path, want, resp.body)
+		}
+	}
+	for _, action := range []string{"dismiss", "unseen"} {
+		if want := "/videos/" + newestVideo + "/" + action; strings.Contains(resp.body, want) {
+			t.Errorf("GET %s offers %s for a video that was in the feed when the channel was added", path, action)
+		}
+	}
+
+	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/dismiss", url.Values{"back": {path}})
+	if resp.status != http.StatusSeeOther || resp.location != path {
+		t.Fatalf("POST dismiss from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
+	}
+	if resp := do(t, srv, http.MethodGet, path, nil); !strings.Contains(resp.body, "/videos/"+recent+"/unseen") {
+		t.Errorf("after Dismiss, GET %s doesn't offer to mark %s unseen\n%s", path, recent, resp.body)
+	}
+
+	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/unseen", url.Values{"back": {path}})
+	if resp.status != http.StatusSeeOther || resp.location != path {
+		t.Fatalf("POST unseen from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
+	}
+}
+
+func TestActionsIgnoreOffsiteBack(t *testing.T) {
+	for _, back := range []string{"https://evil.example/", "//evil.example/", `/\evil.example/`, "/\t/evil.example/", "/\t\\evil.example/", "channels"} {
+		srv := newServer(t, true)
+		addChannel(t, srv, channelURL, store.Subscribed)
+
+		resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/dismiss", url.Values{"back": {back}})
+		if resp.status != http.StatusSeeOther || resp.location != "/" {
+			t.Errorf("POST dismiss with back %q = %d to %q, want 303 to /", back, resp.status, resp.location)
+		}
+		resp = do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/unseen", url.Values{"back": {back}})
+		if resp.status != http.StatusSeeOther || resp.location != "/seen" {
+			t.Errorf("POST unseen with back %q = %d to %q, want 303 to /seen", back, resp.status, resp.location)
 		}
 	}
 }

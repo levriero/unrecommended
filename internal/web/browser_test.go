@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
+	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
 )
@@ -393,9 +395,17 @@ func TestBrowserAddChannel(t *testing.T) {
 	b.click(`input[name="tier"][value="followed"]`)
 	b.followTo(`form[action="/channels"] button`, "/channels")
 	b.screenshot("added")
-	// innerText separates a row's cells with tabs.
-	if table := b.text("table"); !strings.Contains(table, channelName+"\tfollowed\t") {
-		t.Errorf("Channels table doesn't list %q as followed:\n%s", channelName, table)
+	checkChannelRow(t, b, channelID, store.Followed)
+}
+
+// checkChannelRow checks that the Channels table has a row for the channel
+// with the given ID that names it and shows tier.
+func checkChannelRow(t *testing.T, b *browser, id string, tier store.Tier) {
+	t.Helper()
+	row := fmt.Sprintf(`[...document.querySelectorAll("tr")].find(r => r.querySelector('a[href="/channels/%s"]'))`, id)
+	got := eval[[]string](b, fmt.Sprintf(`(r => r ? [r.querySelector(".name a").innerText, r.querySelector(".tier").innerText] : [])(%s)`, row))
+	if want := []string{channelName, string(tier)}; !slices.Equal(got, want) {
+		t.Errorf("Channels table row for %s shows name and tier %q, want %q", id, got, want)
 	}
 }
 
@@ -419,9 +429,7 @@ func TestBrowserChangeTierAndRemoveChannel(t *testing.T) {
 	}
 	b.followTo(tierButton(channelID), "/channels")
 	b.screenshot("followed")
-	if table := b.text("table"); !strings.Contains(table, channelName+"\tfollowed\t") {
-		t.Errorf("after Move to Followed, Channels table doesn't list %q as followed:\n%s", channelName, table)
-	}
+	checkChannelRow(t, b, channelID, store.Followed)
 	if got := b.text(tierButton(channelID)); got != "Move to Subscribed" {
 		t.Errorf("tier button of a followed channel says %q, want %q", got, "Move to Subscribed")
 	}
@@ -446,13 +454,81 @@ func TestBrowserChangeTierAndRemoveChannel(t *testing.T) {
 	}
 }
 
+func channelLink(id string) string {
+	return `.card a.channel[href="/channels/` + id + `"]`
+}
+
+func seenBadge(id string) string {
+	return openButton(id) + " .seen"
+}
+
+func TestBrowserChannelPage(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+	page := "/channels/" + channelID
+
+	b.open("/")
+	if got := b.text(channelLink(channelID)); got != channelName {
+		t.Errorf("card's channel link says %q, want %q", got, channelName)
+	}
+	b.followTo(channelLink(channelID), page)
+	b.screenshot("unseen")
+	if got := b.text("h2"); got != channelName {
+		t.Errorf("channel page heading says %q, want %q", got, channelName)
+	}
+	if !b.has(`a[href="` + channelURL + `"]`) {
+		t.Errorf("channel page doesn't link to the channel on YouTube")
+	}
+	if b.has(seenBadge(newestVideo)) {
+		t.Errorf("channel page marks unseen video %s as seen", newestVideo)
+	}
+	checkCardAction(t, b, newestVideo, dismissButton(newestVideo), "Mark seen")
+
+	b.followTo(dismissButton(newestVideo), page)
+	b.screenshot("dismissed")
+	if !b.has(seenBadge(newestVideo)) {
+		t.Errorf("after Mark seen, channel page doesn't mark %s as seen", newestVideo)
+	}
+	checkCardAction(t, b, newestVideo, unseenButton(newestVideo), "Mark unseen")
+
+	b.followTo(unseenButton(newestVideo), page)
+	if b.has(seenBadge(newestVideo)) {
+		t.Errorf("after Mark unseen, channel page still marks %s as seen", newestVideo)
+	}
+
+	b.open("/channels")
+	b.screenshot("channels")
+	youtube := `.name a[href="` + channelURL + `"]`
+	if got := eval[string](b, fmt.Sprintf(`document.querySelector(%q).getAttribute("aria-label")`, youtube)); got != "Open "+channelName+" on YouTube" {
+		t.Errorf("Channels page's YouTube link has label %q, want %q", got, "Open "+channelName+" on YouTube")
+	}
+	b.followTo(`.name a[href="`+page+`"]`, page)
+}
+
+func TestBrowserChannelPageWithoutVideos(t *testing.T) {
+	srv := newServer(t, false)
+	if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: channelID, ChannelName: channelName}, store.Subscribed, store.SeenBacklog); err != nil {
+		t.Fatal(err)
+	}
+	b := newBrowser(t, srv)
+
+	b.open("/channels/" + channelID)
+	b.screenshot("empty")
+	if text := b.text("main"); !strings.Contains(text, "No videos yet.") {
+		t.Errorf("channel page with no videos doesn't say so:\n%s", text)
+	}
+}
+
 func TestBrowserNavMarksCurrentPage(t *testing.T) {
 	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	for _, tt := range []struct{ path, link string }{
 		{"/", "Home"},
 		{"/seen", "Recently seen"},
 		{"/channels", "Channels"},
+		{"/channels/" + channelID, "Channels"},
 	} {
 		b.open(tt.path)
 		current := `nav a[aria-current="page"]`
@@ -476,6 +552,7 @@ func TestBrowserPhoneWidth(t *testing.T) {
 		{"/seen", "seen"},
 		{"/channels", "channels"},
 		{"/watch/" + newestVideo, "watch"},
+		{"/channels/" + channelID, "channel"},
 	} {
 		b.open(tt.path)
 		b.screenshot("phone-" + tt.name)

@@ -1,6 +1,7 @@
 // Package web serves the app's pages: the home page grid of new videos, a
 // Watch page for each video, a Recently seen page for undoing opens and
-// dismissals, and a Channels page for adding, moving and removing channels.
+// dismissals, a Channels page for adding, moving and removing channels, and a
+// page for each channel that shows its stored videos.
 package web
 
 import (
@@ -51,11 +52,12 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 		}
 		return "/static/" + name + "?v=" + v, nil
 	},
-	"cards": func(videos []store.Video, action string) any {
-		return struct {
-			Videos []store.Video
-			Action string
-		}{videos, action}
+	"cards": func(videos []store.Video, action string) grid {
+		var g grid
+		for _, v := range videos {
+			g.Cards = append(g.Cards, card{Video: v, Action: action})
+		}
+		return g
 	},
 }).ParseFS(templateFS, "templates/*.html"))
 
@@ -95,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /seen", s.seen)
 	mux.HandleFunc("GET /channels", s.channels)
 	mux.HandleFunc("POST /channels", s.addChannel)
+	mux.HandleFunc("GET /channels/{id}", s.channel)
 	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
 	mux.HandleFunc("GET /static/", serveStatic)
@@ -204,13 +207,27 @@ func (s *Server) open(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.Dismiss, "/",
+	s.update(w, r, s.Store.Dismiss, back(r, "/"),
 		"Only unseen videos from subscribed channels can be dismissed.")
 }
 
 func (s *Server) unseen(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.MarkUnseen, "/seen",
+	s.update(w, r, s.Store.MarkUnseen, back(r, "/seen"),
 		"Only videos you opened or dismissed can be marked unseen.")
+}
+
+// back returns the path in the request's back form value, which a grid with a
+// Back path adds to its cards' actions, or def if the value is missing or
+// isn't a path on this server.
+func back(r *http.Request, def string) string {
+	p := r.FormValue("back")
+	// A browser reads a backslash as a slash and drops tabs and newlines, so
+	// "//host", "/\host" and "/\t/host" are all URLs on another host.
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") ||
+		strings.ContainsFunc(p, func(c rune) bool { return c == '\\' || c < ' ' || c == 0x7f }) {
+		return def
+	}
+	return p
 }
 
 // update calls fn with the video or channel ID in the request's path and
@@ -241,6 +258,55 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, http.StatusOK, "seen.html", videos)
+}
+
+// A grid is the data for the grid template. Back is the path that the cards'
+// actions return to; if it is empty, each action returns to its own page.
+type grid struct {
+	Cards []card
+	Back  string
+}
+
+// A card is a video in a grid. Action is "dismiss" or "unseen" for a card
+// with that action, or empty for a card with none. Seen marks the card's
+// thumbnail as seen, for a grid that mixes seen and unseen videos.
+type card struct {
+	store.Video
+	Action string
+	Seen   bool
+}
+
+func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
+	c, err := s.Store.Channel(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	videos, err := s.Store.ChannelVideos(r.Context(), c.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	g := grid{Back: "/channels/" + url.PathEscape(c.ID)}
+	for _, v := range videos {
+		seen := !v.SeenAt.IsZero()
+		var action string
+		switch {
+		case !seen && c.Tier == store.Subscribed:
+			action = "dismiss"
+		case seen && !v.SeenByStore:
+			action = "unseen"
+		}
+		g.Cards = append(g.Cards, card{Video: v, Action: action, Seen: seen})
+	}
+	s.render(w, r, http.StatusOK, "channel.html", struct {
+		Channel store.Channel
+		Videos  grid
+	}{c, g})
 }
 
 type channelsPage struct {

@@ -80,6 +80,11 @@ type Video struct {
 	// SeenAt is when the video was marked seen, or the zero time if it is
 	// unseen.
 	SeenAt time.Time
+
+	// SeenByStore reports whether the store marked the video seen itself, as
+	// AddChannel and SetTier do, instead of MarkSeen or Dismiss. Such a video
+	// can't be dismissed or marked unseen.
+	SeenByStore bool
 }
 
 // A DuplicateChannelError reports an attempt to add a channel that the store
@@ -338,6 +343,18 @@ func (s *Store) Following(ctx context.Context) ([]Video, error) {
 	return videos, nil
 }
 
+// ChannelVideos returns the stored videos of the channel with the given ID,
+// seen or not, newest first. They are the videos the channel's latest
+// successful fetch listed and any older ones that Cleanup hasn't deleted. If
+// the store has no such channel, ChannelVideos returns no videos and no error.
+func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
+	videos, err := s.videos(ctx, "WHERE v.channel_id = ? ORDER BY v.published_at DESC, v.id", id)
+	if err != nil {
+		return nil, fmt.Errorf("store: channel %s videos: %w", id, err)
+	}
+	return videos, nil
+}
+
 // RecentlySeen returns the videos marked seen by MarkSeen or Dismiss, most
 // recently seen first. Videos that the store marked seen itself, in AddChannel or SetTier,
 // aren't listed.
@@ -550,7 +567,7 @@ func putVideos(ctx context.Context, tx *sql.Tx, f *feed.Feed, seenAt sql.Null[in
 // that names the video table v and its channel c.
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at
+		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at, v.seen_by IS 'app'
 		FROM video v JOIN channel c ON c.id = v.channel_id
 		`+clause, args...)
 	if err != nil {
@@ -564,7 +581,7 @@ func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video
 			published int64
 			seenAt    sql.Null[int64]
 		)
-		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &published, &seenAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &published, &seenAt, &v.SeenByStore); err != nil {
 			return nil, err
 		}
 		v.Published = fromMillis(published)

@@ -25,7 +25,10 @@
 		<tbody>
 			{{range $c := .Channels}}
 				<tr>
-					<td class="name"><a href="https://www.youtube.com/channel/{{.ID}}">{{.Name}}</a></td>
+					<td class="name">
+						<a href="/channels/{{.ID}}">{{.Name}}</a>
+						<a class="youtube" href="https://www.youtube.com/channel/{{.ID}}" aria-label="Open {{.Name}} on YouTube">YouTube ↗</a>
+					</td>
 					<td class="tier">{{.Tier}}</td>
 					<td class="refreshed">
 						{{ago .LastSuccess}}

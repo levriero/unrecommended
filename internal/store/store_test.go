@@ -437,6 +437,31 @@ func TestMarkUnseenOnlyUserSeen(t *testing.T) {
 	checkSubscriptions(t, s, "v1")
 }
 
+func TestChannelVideos(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("backlog", 3*day)), store.Followed)
+	recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("opened", 2*day), video("old", store.FollowWindow+day)))
+	addChannel(t, s, newFeed(chanB, "B"), store.Subscribed)
+	recordFetch(t, s, newFeed(chanB, "B", video("other", day)))
+	markSeen(t, s, "opened")
+
+	list := func(id string) func() ([]store.Video, error) {
+		return func() ([]store.Video, error) { return s.ChannelVideos(t.Context(), id) }
+	}
+	checkVideos(t, "ChannelVideos", list(chanA), "new", "opened", "backlog", "old")
+	checkVideos(t, "ChannelVideos of an unknown channel", list("UCnope"))
+
+	videos, err := s.ChannelVideos(t.Context(), chanA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range videos {
+		if want := v.ID == "backlog"; v.SeenByStore != want {
+			t.Errorf("ChannelVideos() video %s has SeenByStore = %t, want %t", v.ID, v.SeenByStore, want)
+		}
+	}
+}
+
 func TestSetTier(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)

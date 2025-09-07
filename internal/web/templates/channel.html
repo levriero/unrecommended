@@ -1,0 +1,15 @@
+{{template "head" (page .Channel.Name "/channels")}}
+<h2>{{.Channel.Name}}</h2>
+<p class="meta">
+	{{.Channel.Tier}} · refreshed {{ago .Channel.LastSuccess}} ·
+	<a href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube</a>
+</p>
+{{with .Channel.LastError}}
+	<p class="failing">{{.}} (failing since {{ago $.Channel.FailingSince}})</p>
+{{end}}
+{{if .Videos.Cards}}
+	{{template "grid" .Videos}}
+{{else}}
+	<p class="empty">No videos yet.</p>
+{{end}}
+{{template "foot"}}
