@@ -345,7 +345,7 @@ func TestBrowserDismissAndMarkUnseen(t *testing.T) {
 		t.Errorf("empty Recently seen page doesn't say it is empty:\n%s", text)
 	}
 
-	b.followTo(`nav a[href="/"]`, "/")
+	b.followTo(`nav a[href="/"]:not(.brand)`, "/")
 	if !b.has(openButton(newestVideo)) {
 		t.Errorf("home page doesn't show %s after Mark unseen", newestVideo)
 	}
@@ -367,7 +367,7 @@ func TestBrowserOpenVideo(t *testing.T) {
 		t.Errorf("Watch page player doesn't fit in a 1280x720 viewport")
 	}
 
-	b.followTo(`nav a[href="/"]`, "/")
+	b.followTo(`nav a[href="/"]:not(.brand)`, "/")
 	if b.has(openButton(newestVideo)) {
 		t.Errorf("home page still shows %s after it was opened", newestVideo)
 	}
@@ -539,6 +539,18 @@ func TestBrowserNavMarksCurrentPage(t *testing.T) {
 		if got := b.text(current); got != tt.link {
 			t.Errorf("nav on %s marks %q as the current page, want %q", tt.path, got, tt.link)
 		}
+	}
+}
+
+func TestBrowserBrandLinksHome(t *testing.T) {
+	srv := newServer(t, false)
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.followTo("nav .brand", "/")
+	b.screenshot("home")
+	if b.has(`nav .brand[aria-current]`) {
+		t.Errorf("nav marks the brand as the current page, as well as Home")
 	}
 }
 
