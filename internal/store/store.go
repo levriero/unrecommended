@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,31 +141,22 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// A Backlog tells AddChannel whether to store the videos already in a new
-// channel's feed as seen or unseen.
-type Backlog int
-
-const (
-	// SeenBacklog stores them as seen, so a new channel's older videos stay
-	// off the home page.
-	SeenBacklog Backlog = iota
-	// UnseenBacklog stores them as unseen, so they appear on the home page
-	// as new videos.
-	UnseenBacklog
-)
-
 // AddChannel saves the channel that f was fetched from, with the given tier,
-// and treats f as the channel's latest successful fetch. It stores the videos
-// f lists as seen or unseen, as backlog says.
+// and treats f as the channel's latest successful fetch. It stores as unseen
+// the given number of f's videos, taking the most recently published first,
+// and stores the rest as seen, so that a new channel's older videos stay off
+// the home page. For a followed channel, it stores as unseen only those
+// published within FollowWindow. If unseen is 0 or less, it stores them all
+// as seen.
 //
 // AddChannel returns an error if tier isn't Subscribed or Followed, and an
 // error wrapping a *DuplicateChannelError if the store already has the
 // channel.
-func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, backlog Backlog) (Channel, error) {
+func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen int) (Channel, error) {
 	if !tier.Valid() {
 		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
 	}
-	now := time.Now().UnixMilli()
+	now := time.Now()
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		existing, err := channel(ctx, tx, f.ChannelID)
 		if err == nil {
@@ -175,16 +167,29 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, backlog
 		}
 		_, err = tx.ExecContext(ctx,
 			"INSERT INTO channel (id, name, tier, last_success_at) VALUES (?, ?, ?, ?)",
-			f.ChannelID, f.ChannelName, tier, now)
+			f.ChannelID, f.ChannelName, tier, now.UnixMilli())
 		if err != nil {
 			return err
 		}
-		return putVideos(ctx, tx, f, sql.Null[int64]{V: now, Valid: backlog != UnseenBacklog})
+		videos := slices.SortedStableFunc(slices.Values(f.Videos), func(a, b feed.Video) int {
+			return b.Published.Compare(a.Published)
+		})
+		unseen = min(max(unseen, 0), len(videos))
+		if tier == Followed {
+			cutoff := now.Add(-FollowWindow)
+			if i := slices.IndexFunc(videos[:unseen], func(v feed.Video) bool { return v.Published.Before(cutoff) }); i >= 0 {
+				unseen = i
+			}
+		}
+		if err := putVideos(ctx, tx, f.ChannelID, videos[:unseen], sql.Null[int64]{}); err != nil {
+			return err
+		}
+		return putVideos(ctx, tx, f.ChannelID, videos[unseen:], sql.Null[int64]{V: now.UnixMilli(), Valid: true})
 	})
 	if err != nil {
 		return Channel{}, fmt.Errorf("store: add channel %s: %w", f.ChannelID, err)
 	}
-	return Channel{ID: f.ChannelID, Name: f.ChannelName, Tier: tier, LastSuccess: fromMillis(now)}, nil
+	return Channel{ID: f.ChannelID, Name: f.ChannelName, Tier: tier, LastSuccess: fromMillis(now.UnixMilli())}, nil
 }
 
 // Channel returns the channel with the given ID.
@@ -284,7 +289,7 @@ func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE video SET in_feed = 0 WHERE channel_id = ?", f.ChannelID); err != nil {
 			return err
 		}
-		return putVideos(ctx, tx, f, sql.Null[int64]{})
+		return putVideos(ctx, tx, f.ChannelID, f.Videos, sql.Null[int64]{})
 	})
 	if err != nil {
 		return fmt.Errorf("store: record fetch of %s: %w", f.ChannelID, err)
@@ -542,10 +547,11 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	return c, nil
 }
 
-// putVideos marks the videos in f as listed by the channel's latest fetch.
-// It adds the ones the store doesn't have, as seen at seenAt if it is valid and
-// as unseen otherwise, and updates only the title of the others.
-func putVideos(ctx context.Context, tx *sql.Tx, f *feed.Feed, seenAt sql.Null[int64]) error {
+// putVideos marks videos as listed by the latest fetch of the channel with
+// the given ID. It adds the ones the store doesn't have, as seen at seenAt if
+// it is valid and as unseen otherwise, and updates only the title of the
+// others.
+func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.Video, seenAt sql.Null[int64]) error {
 	seenBy := sql.Null[string]{V: "app", Valid: seenAt.Valid}
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO video (id, channel_id, title, published_at, in_feed, seen_at, seen_by)
@@ -555,8 +561,8 @@ func putVideos(ctx context.Context, tx *sql.Tx, f *feed.Feed, seenAt sql.Null[in
 		return err
 	}
 	defer stmt.Close()
-	for _, v := range f.Videos {
-		if _, err := stmt.ExecContext(ctx, v.ID, f.ChannelID, v.Title, v.Published.UnixMilli(), seenAt, seenBy); err != nil {
+	for _, v := range videos {
+		if _, err := stmt.ExecContext(ctx, v.ID, channelID, v.Title, v.Published.UnixMilli(), seenAt, seenBy); err != nil {
 			return fmt.Errorf("video %s: %w", v.ID, err)
 		}
 	}

@@ -9,8 +9,8 @@
 //
 // The -dev flag runs a development instance that can run alongside the normal
 // one: it serves on port 8081, keeps its state in unrecommended-dev.db, and
-// adds channels with the videos already in their feed unseen, so the home
-// page fills straight away.
+// leaves unseen every video already in a new channel's feed that could appear
+// on the home page, so the home page fills straight away.
 //
 // The app answers requests for IP addresses, "localhost" and names ending in
 // ".localhost". To use it through another host name, such as
@@ -41,7 +41,7 @@ import (
 )
 
 func main() {
-	dev := flag.Bool("dev", false, "run a development instance on :8081 with unrecommended-dev.db, adding channels with their videos unseen")
+	dev := flag.Bool("dev", false, "run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
 	flag.Parse()
 	if err := run(*dev); err != nil {
 		slog.Error("exiting", "err", err)

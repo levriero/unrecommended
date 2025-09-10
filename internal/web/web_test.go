@@ -28,9 +28,16 @@ const (
 	channelURL  = "https://www.youtube.com/channel/" + channelID
 	channelName = "justforfunc: Programming in Go"
 
-	// newestVideo is the first entry in testdata/uploads.xml.
-	newestVideo = "1BL7yrV1BBQ"
+	// newestVideo is the first entry in testdata/uploads.xml. backlogVideo is
+	// the fourth, the newest that adding the channel outside dev mode stores
+	// as seen.
+	newestVideo  = "1BL7yrV1BBQ"
+	backlogVideo = "d5Ay3q4u3oE"
 )
+
+// newVideos are the first three entries in testdata/uploads.xml, newest
+// first, which adding the channel outside dev mode stores as unseen.
+var newVideos = []string{newestVideo, "0c-1KJwSMCw", "7YPaozbYPDk"}
 
 func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
@@ -124,8 +131,14 @@ func TestAddChannel(t *testing.T) {
 	if resp := do(t, srv, http.MethodGet, "/channels", nil); !strings.Contains(resp.body, channelName) {
 		t.Errorf("GET /channels doesn't list %q\n%s", channelName, resp.body)
 	}
-	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / lists %s, which was in the feed when the channel was added", newestVideo)
+	resp = do(t, srv, http.MethodGet, "/", nil)
+	for _, id := range newVideos {
+		if !strings.Contains(resp.body, "/videos/"+id+"/open") {
+			t.Errorf("GET / doesn't list %s, one of the 3 newest videos in the feed when the channel was added", id)
+		}
+	}
+	if strings.Contains(resp.body, backlogVideo) {
+		t.Errorf("GET / lists %s, which is older than the 3 newest videos in the feed when the channel was added", backlogVideo)
 	}
 }
 
@@ -146,8 +159,8 @@ func TestAddChannelInDevModeShowsExistingVideos(t *testing.T) {
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	resp := do(t, srv, http.MethodGet, "/", nil)
-	if !strings.Contains(resp.body, newestVideo) {
-		t.Errorf("in dev mode, GET / doesn't list %s\n%s", newestVideo, resp.body)
+	if !strings.Contains(resp.body, backlogVideo) {
+		t.Errorf("in dev mode, GET / doesn't list %s\n%s", backlogVideo, resp.body)
 	}
 }
 
@@ -264,8 +277,8 @@ func TestRecentlySeenOmitsBacklog(t *testing.T) {
 	if resp.status != http.StatusOK {
 		t.Fatalf("GET /seen = %d, want 200\n%s", resp.status, resp.body)
 	}
-	if strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET /seen lists %s, which was in the feed when the channel was added", newestVideo)
+	if strings.Contains(resp.body, backlogVideo) {
+		t.Errorf("GET /seen lists %s, which was in the feed when the channel was added", backlogVideo)
 	}
 }
 
@@ -320,15 +333,15 @@ func TestRefusedSeenChanges(t *testing.T) {
 			srv := newServer(t, false)
 			addChannel(t, srv, channelURL, store.Subscribed)
 
-			resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/"+action, url.Values{})
+			resp := do(t, srv, http.MethodPost, "/videos/"+backlogVideo+"/"+action, url.Values{})
 			if resp.status != http.StatusConflict {
 				t.Errorf("POST %s of a video that was in the feed when the channel was added = %d, want 409", action, resp.status)
 			}
-			if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-				t.Errorf("GET / lists %s after a refused %s", newestVideo, action)
+			if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, backlogVideo) {
+				t.Errorf("GET / lists %s after a refused %s", backlogVideo, action)
 			}
-			if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, newestVideo) {
-				t.Errorf("GET /seen lists %s after a refused %s", newestVideo, action)
+			if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, backlogVideo) {
+				t.Errorf("GET /seen lists %s after a refused %s", backlogVideo, action)
 			}
 		})
 	}
@@ -338,15 +351,15 @@ func TestOpenBacklogVideo(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
-	resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/open", url.Values{})
-	if want := "/watch/" + newestVideo; resp.status != http.StatusSeeOther || resp.location != want {
+	resp := do(t, srv, http.MethodPost, "/videos/"+backlogVideo+"/open", url.Values{})
+	if want := "/watch/" + backlogVideo; resp.status != http.StatusSeeOther || resp.location != want {
 		t.Fatalf("POST open of a video that was in the feed when the channel was added = %d to %q, want 303 to %q", resp.status, resp.location, want)
 	}
-	if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET /seen lists %s, which was in the feed when the channel was added", newestVideo)
+	if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, backlogVideo) {
+		t.Errorf("GET /seen lists %s, which was in the feed when the channel was added", backlogVideo)
 	}
-	if resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/unseen", url.Values{}); resp.status != http.StatusConflict {
-		t.Errorf("POST unseen after opening %s = %d, want 409", newestVideo, resp.status)
+	if resp := do(t, srv, http.MethodPost, "/videos/"+backlogVideo+"/unseen", url.Values{}); resp.status != http.StatusConflict {
+		t.Errorf("POST unseen after opening %s = %d, want 409", backlogVideo, resp.status)
 	}
 }
 
@@ -468,7 +481,7 @@ func TestChannelPage(t *testing.T) {
 	const recent = "recent00001"
 	f := &feed.Feed{ChannelID: channelID, Videos: []feed.Video{
 		{ID: recent, Title: "Recent", Published: time.Now().Add(-time.Hour)},
-		{ID: newestVideo, Title: "Backlog", Published: time.Now().Add(-48 * time.Hour)},
+		{ID: backlogVideo, Title: "Backlog", Published: time.Now().Add(-48 * time.Hour)},
 	}}
 	if err := srv.Store.RecordFetch(t.Context(), f); err != nil {
 		t.Fatal(err)
@@ -486,14 +499,14 @@ func TestChannelPage(t *testing.T) {
 		"/videos/" + recent + "/dismiss",
 		// The page lists videos that were in the feed when the channel was
 		// added, though they never reach the home page.
-		"/videos/" + newestVideo + "/open",
+		"/videos/" + backlogVideo + "/open",
 	} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET %s doesn't contain %q\n%s", path, want, resp.body)
 		}
 	}
 	for _, action := range []string{"dismiss", "unseen"} {
-		if want := "/videos/" + newestVideo + "/" + action; strings.Contains(resp.body, want) {
+		if want := "/videos/" + backlogVideo + "/" + action; strings.Contains(resp.body, want) {
 			t.Errorf("GET %s offers %s for a video that was in the feed when the channel was added", path, action)
 		}
 	}

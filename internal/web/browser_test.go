@@ -398,6 +398,21 @@ func TestBrowserAddChannel(t *testing.T) {
 	checkChannelRow(t, b, channelID, store.Followed)
 }
 
+func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
+	srv := newServer(t, false)
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, channelURL)
+	b.followTo(`form[action="/channels"] button`, "/channels")
+	b.open("/")
+	b.screenshot("home")
+	got := eval[[]string](b, `[...document.querySelectorAll('form[action$="/open"]')].map(f => f.action.split("/").at(-2))`)
+	if !slices.Equal(got, newVideos) {
+		t.Errorf("after adding a subscribed channel, home page shows videos %q, want the feed's 3 newest %q", got, newVideos)
+	}
+}
+
 // checkChannelRow checks that the Channels table has a row for the channel
 // with the given ID that names it and shows tier.
 func checkChannelRow(t *testing.T, b *browser, id string, tier store.Tier) {
@@ -508,7 +523,7 @@ func TestBrowserChannelPage(t *testing.T) {
 
 func TestBrowserChannelPageWithoutVideos(t *testing.T) {
 	srv := newServer(t, false)
-	if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: channelID, ChannelName: channelName}, store.Subscribed, store.SeenBacklog); err != nil {
+	if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: channelID, ChannelName: channelName}, store.Subscribed, 0); err != nil {
 		t.Fatal(err)
 	}
 	b := newBrowser(t, srv)

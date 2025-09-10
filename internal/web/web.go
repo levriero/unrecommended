@@ -61,6 +61,10 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 }).ParseFS(templateFS, "templates/*.html"))
 
+// unseenOnAdd is how many of a newly added channel's most recent videos stay
+// unseen, so the channel shows on the home page straight away.
+const unseenOnAdd = 3
+
 // A Server handles the app's HTTP requests. Store, Feeds and Resolver must
 // be set before Handler is called.
 type Server struct {
@@ -79,8 +83,10 @@ type Server struct {
 	// to the server's address from using the app.
 	AllowedHosts []string
 
-	// Dev makes a newly added channel's videos unseen instead of seen, so the
-	// home page fills straight away when trying the app out.
+	// Dev makes all of a newly added channel's videos unseen, instead of
+	// only its 3 most recent, so the home page fills when trying the app out.
+	// A followed channel's videos older than store.FollowWindow are still
+	// stored as seen.
 	Dev bool
 }
 
@@ -362,11 +368,11 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't read the channel's feed: %v", err))
 		return
 	}
-	backlog := store.SeenBacklog
+	unseen := unseenOnAdd
 	if s.Dev {
-		backlog = store.UnseenBacklog
+		unseen = len(f.Videos)
 	}
-	_, err = s.Store.AddChannel(r.Context(), f, page.Tier, backlog)
+	_, err = s.Store.AddChannel(r.Context(), f, page.Tier, unseen)
 	var dup *store.DuplicateChannelError
 	if errors.As(err, &dup) {
 		duplicate(dup.Channel)

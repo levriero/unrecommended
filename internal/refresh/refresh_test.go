@@ -93,7 +93,7 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 		t.Fatal(err)
 	}
 	f.Videos[0] = feed.Video{ID: goneVideo, Title: "Gone", Published: f.Videos[0].Published}
-	if _, err := s.AddChannel(t.Context(), f, store.Subscribed, store.SeenBacklog); err != nil {
+	if _, err := s.AddChannel(t.Context(), f, store.Subscribed, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +128,7 @@ func TestRunRecordsFetches(t *testing.T) {
 	endpoint, _ := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
 		s, r := setup(t, endpoint)
-		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "Bad"}, store.Followed, store.SeenBacklog); err != nil {
+		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "Bad"}, store.Followed, 0); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Hour)

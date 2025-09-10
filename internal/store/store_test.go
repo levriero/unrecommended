@@ -53,7 +53,7 @@ func ids(videos []store.Video) []string {
 
 func addChannel(t *testing.T, s *store.Store, f *feed.Feed, tier store.Tier) {
 	t.Helper()
-	if _, err := s.AddChannel(t.Context(), f, tier, store.SeenBacklog); err != nil {
+	if _, err := s.AddChannel(t.Context(), f, tier, 0); err != nil {
 		t.Fatalf("AddChannel(%s) error = %v", f.ChannelID, err)
 	}
 }
@@ -122,7 +122,7 @@ func TestOpenReopensExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
-	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), store.Subscribed, store.SeenBacklog); err != nil {
+	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), store.Subscribed, 0); err != nil {
 		t.Fatalf("AddChannel() error = %v", err)
 	}
 	if err := s.Close(); err != nil {
@@ -171,7 +171,7 @@ func TestOpenRejectsPath(t *testing.T) {
 func TestAddChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
-		got, err := s.AddChannel(t.Context(), newFeed(chanA, "Channel A", video("a1", day), video("a2", 2*day)), store.Subscribed, store.SeenBacklog)
+		got, err := s.AddChannel(t.Context(), newFeed(chanA, "Channel A", video("a1", day), video("a2", 2*day)), store.Subscribed, 0)
 		if err != nil {
 			t.Fatalf("AddChannel() error = %v", err)
 		}
@@ -195,23 +195,60 @@ func TestAddChannel(t *testing.T) {
 	})
 }
 
-func TestAddChannelUnseenBacklog(t *testing.T) {
+func TestAddChannelLeavesNewestUnseen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
-		_, err := s.AddChannel(t.Context(), newFeed(chanA, "A", video("a1", day), video("a2", 2*day)), store.Subscribed, store.UnseenBacklog)
+		_, err := s.AddChannel(t.Context(), newFeed(chanA, "A",
+			video("a3", 3*day), video("a1", day), video("a4", 4*day), video("a2", 2*day)), store.Subscribed, 3)
 		if err != nil {
 			t.Fatalf("AddChannel() error = %v", err)
 		}
-		checkSubscriptions(t, s, "a1", "a2")
+		checkSubscriptions(t, s, "a1", "a2", "a3")
 		checkRecentlySeen(t, s)
+		v, err := s.Video(t.Context(), "a4")
+		if err != nil {
+			t.Fatalf("Video() error = %v", err)
+		}
+		if !v.SeenByStore {
+			t.Errorf("Video(a4).SeenByStore = false, want true")
+		}
 	})
+}
+
+func TestAddChannelFollowedLeavesOnlyRecentUnseen(t *testing.T) {
+	s := openStore(t)
+	_, err := s.AddChannel(t.Context(), newFeed(chanA, "A",
+		video("new", day), video("old", store.FollowWindow+day), video("older", store.FollowWindow+2*day)), store.Followed, 3)
+	if err != nil {
+		t.Fatalf("AddChannel() error = %v", err)
+	}
+	checkFollowing(t, s, "new")
+	for id, wantSeen := range map[string]bool{"new": false, "old": true, "older": true} {
+		v, err := s.Video(t.Context(), id)
+		if err != nil {
+			t.Fatalf("Video(%s) error = %v", id, err)
+		}
+		if seen := v.SeenByStore; seen != wantSeen {
+			t.Errorf("Video(%s).SeenByStore = %t, want %t", id, seen, wantSeen)
+		}
+	}
+}
+
+func TestAddChannelAllUnseen(t *testing.T) {
+	s := openStore(t)
+	f := newFeed(chanA, "A", video("a1", day), video("a2", 2*day))
+	if _, err := s.AddChannel(t.Context(), f, store.Subscribed, len(f.Videos)); err != nil {
+		t.Fatalf("AddChannel() error = %v", err)
+	}
+	checkSubscriptions(t, s, "a1", "a2")
+	checkRecentlySeen(t, s)
 }
 
 func TestAddChannelDuplicate(t *testing.T) {
 	s := openStore(t)
 	addChannel(t, s, newFeed(chanA, "Channel A"), store.Followed)
 
-	_, err := s.AddChannel(t.Context(), newFeed(chanA, "Renamed"), store.Subscribed, store.SeenBacklog)
+	_, err := s.AddChannel(t.Context(), newFeed(chanA, "Renamed"), store.Subscribed, 0)
 	var dup *store.DuplicateChannelError
 	if !errors.As(err, &dup) {
 		t.Fatalf("AddChannel() of an existing channel error = %v, want a *DuplicateChannelError", err)
@@ -223,7 +260,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 
 func TestAddChannelInvalidTier(t *testing.T) {
 	s := openStore(t)
-	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), "favourite", store.SeenBacklog); err == nil {
+	if _, err := s.AddChannel(t.Context(), newFeed(chanA, "A"), "favourite", 0); err == nil {
 		t.Error("AddChannel() with an invalid tier succeeded, want error")
 	}
 }
