@@ -3,6 +3,16 @@
 {{with .Error}}
 	<p class="error">{{.}}</p>
 {{end}}
+{{with .Added}}
+	<p class="notice" role="status">
+		Added <a href="#{{.ID}}">{{.Name}}</a> to
+		{{if eq .Tier "subscribed"}}
+			Subscribed
+		{{- else}}
+			Followed
+		{{- end}}.
+	</p>
+{{end}}
 <form class="add" method="post" action="/channels">
 	<input class="url" name="url" aria-label="Channel URL" placeholder="https://www.youtube.com/@name" value="{{.URL}}" required>
 	<span class="tiers">
@@ -24,7 +34,7 @@
 		</thead>
 		<tbody>
 			{{range $c := .Channels}}
-				<tr>
+				<tr id="{{.ID}}"{{if and $.Added (eq .ID $.Added.ID)}} class="added"{{end}}>
 					<td class="name">
 						<a href="/channels/{{.ID}}">{{.Name}}</a>
 						<a class="youtube" href="https://www.youtube.com/channel/{{.ID}}" aria-label="Open {{.Name}} on YouTube">YouTube ↗</a>

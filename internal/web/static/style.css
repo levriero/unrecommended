@@ -8,6 +8,7 @@
 	--text: #f1f1f1;
 	--muted: #aaa;
 	--accent: #8ab4f8;
+	--highlight: #262626;
 	--danger: #f28b82;
 }
 
@@ -115,10 +116,16 @@ button {
 	color: var(--danger);
 }
 
-.error {
+.error,
+.notice {
 	background: #5c1d1d;
 	padding: .5rem 1rem;
 	border-radius: 6px;
+}
+
+.notice {
+	background: var(--highlight);
+	box-shadow: inset 3px 0 var(--accent);
 }
 
 .grid {
@@ -279,6 +286,24 @@ button {
 		font-weight: 500;
 	}
 
+	tr {
+		/* Keeps a row that a link jumps to clear of the top of the window. */
+		scroll-margin-block: 30vh;
+	}
+
+	.added {
+		background: var(--highlight);
+
+		td:first-child {
+			box-shadow: inset 3px 0 var(--accent);
+			padding-left: .75rem;
+		}
+
+		td:last-child {
+			padding-right: .5rem;
+		}
+	}
+
 	.youtube {
 		margin-left: .5rem;
 		font-size: .8125rem;
@@ -346,6 +371,16 @@ button {
 			display: block;
 			text-align: left;
 			margin-top: .5rem;
+		}
+
+		.added {
+			box-shadow: inset 3px 0 var(--accent);
+			padding-inline: .75rem;
+
+			td:first-child {
+				box-shadow: none;
+				padding-left: 0;
+			}
 		}
 	}
 }

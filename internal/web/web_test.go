@@ -124,8 +124,8 @@ func TestAddChannel(t *testing.T) {
 	srv := newServer(t, false)
 
 	resp := addChannel(t, srv, channelURL, store.Subscribed)
-	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
-		t.Fatalf("POST /channels = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	if want := "/channels?added=" + channelID; resp.status != http.StatusSeeOther || resp.location != want {
+		t.Fatalf("POST /channels = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
 	}
 
 	if resp := do(t, srv, http.MethodGet, "/channels", nil); !strings.Contains(resp.body, channelName) {

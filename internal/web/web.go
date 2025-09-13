@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -317,13 +318,17 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 
 type channelsPage struct {
 	Channels []store.Channel
-	Error    string
-	URL      string
-	Tier     store.Tier
+	// Added is the channel in Channels that was just added, or nil.
+	Added *store.Channel
+	Error string
+	URL   string
+	Tier  store.Tier
 }
 
+// channels serves the Channels page. The added query parameter, which
+// addChannel redirects with, names a channel to point out as just added.
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
-	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed})
+	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed}, r.FormValue("added"))
 }
 
 func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
@@ -333,7 +338,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(status int, msg string) {
 		page.Error = msg
-		s.renderChannels(w, r, status, page)
+		s.renderChannels(w, r, status, page, "")
 	}
 	if !page.Tier.Valid() {
 		fail(http.StatusBadRequest, "Choose Subscribed or Followed.")
@@ -372,7 +377,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 	if s.Dev {
 		unseen = len(f.Videos)
 	}
-	_, err = s.Store.AddChannel(r.Context(), f, page.Tier, unseen)
+	c, err = s.Store.AddChannel(r.Context(), f, page.Tier, unseen)
 	var dup *store.DuplicateChannelError
 	if errors.As(err, &dup) {
 		duplicate(dup.Channel)
@@ -382,7 +387,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+	http.Redirect(w, r, "/channels?added="+url.QueryEscape(c.ID), http.StatusSeeOther)
 }
 
 func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
@@ -400,12 +405,17 @@ func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
 	s.update(w, r, s.Store.RemoveChannel, "/channels", "")
 }
 
-func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage) {
+// renderChannels renders the Channels page with the store's channels. If one
+// has the ID added, the page points it out as just added.
+func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage, added string) {
 	var err error
 	page.Channels, err = s.Store.Channels(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	if i := slices.IndexFunc(page.Channels, func(c store.Channel) bool { return c.ID == added }); i >= 0 {
+		page.Added = &page.Channels[i]
 	}
 	s.render(w, r, status, "channels.html", page)
 }

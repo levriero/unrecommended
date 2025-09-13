@@ -393,7 +393,7 @@ func TestBrowserAddChannel(t *testing.T) {
 	b.open("/channels")
 	b.typeInto(`input[name="url"]`, channelURL)
 	b.click(`input[name="tier"][value="followed"]`)
-	b.followTo(`form[action="/channels"] button`, "/channels")
+	b.followTo(`form[action="/channels"] button`, "/channels?added="+channelID)
 	b.screenshot("added")
 	checkChannelRow(t, b, channelID, store.Followed)
 }
@@ -404,13 +404,69 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 
 	b.open("/channels")
 	b.typeInto(`input[name="url"]`, channelURL)
-	b.followTo(`form[action="/channels"] button`, "/channels")
+	b.followTo(`form[action="/channels"] button`, "/channels?added="+channelID)
 	b.open("/")
 	b.screenshot("home")
 	got := eval[[]string](b, `[...document.querySelectorAll('form[action$="/open"]')].map(f => f.action.split("/").at(-2))`)
 	if !slices.Equal(got, newVideos) {
 		t.Errorf("after adding a subscribed channel, home page shows videos %q, want the feed's 3 newest %q", got, newVideos)
 	}
+}
+
+func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
+	srv := newServer(t, false)
+	// These sort before the added channel, which puts its row below the fold.
+	for i := range 20 {
+		f := &feed.Feed{ChannelID: fmt.Sprintf("UCfiller%014d", i), ChannelName: fmt.Sprintf("Channel %02d", i)}
+		if _, err := srv.Store.AddChannel(t.Context(), f, store.Followed, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, channelURL)
+	b.followTo(`form[action="/channels"] button`, "/channels?added="+channelID)
+	b.screenshot("added")
+	if !b.has(`[role="status"]`) {
+		t.Fatal("after adding a channel, Channels page shows no status message")
+	}
+	if got, want := b.text(`[role="status"]`), "Added "+channelName+" to Subscribed."; !strings.Contains(got, want) {
+		t.Errorf("status message = %q, want it to contain %q", got, want)
+	}
+	if !inView(b, `document.querySelector('[role="status"]')`) {
+		t.Errorf("status message isn't in view after adding a channel")
+	}
+	row := fmt.Sprintf(`[...document.querySelectorAll("tbody tr")].find(r => r.querySelector('a[href="/channels/%s"]'))`, channelID)
+	if inView(b, row) {
+		t.Fatalf("added channel's row is already in view, so the test can't check that the message leads to it")
+	}
+	bg := fmt.Sprintf(`getComputedStyle(%s).backgroundColor`, row)
+	if eval[string](b, bg) == eval[string](b, `getComputedStyle(document.querySelector("tbody tr")).backgroundColor`) {
+		t.Errorf("added channel's row looks the same as the others")
+	}
+
+	b.click(`[role="status"] a`)
+	b.screenshot("shown")
+	if !inView(b, row) {
+		t.Errorf("after clicking the channel's name in the status message, its row isn't in view")
+	}
+
+	b.resize(390, 844)
+	b.open("/channels?added=" + channelID)
+	b.screenshot("added-narrow")
+
+	b.open("/channels?added=UCnotadded")
+	if b.has(`[role="status"]`) {
+		t.Errorf("Channels page with an unknown added channel shows a status message: %q", b.text(`[role="status"]`))
+	}
+}
+
+// inView reports whether the element that the JavaScript expression el
+// returns is wholly inside the viewport.
+func inView(b *browser, el string) bool {
+	b.t.Helper()
+	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.bottom <= innerHeight)(%s.getBoundingClientRect())`, el))
 }
 
 // checkChannelRow checks that the Channels table has a row for the channel
