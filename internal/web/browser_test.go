@@ -363,6 +363,12 @@ func TestBrowserOpenVideo(t *testing.T) {
 	if !b.has(embed) {
 		t.Errorf("Watch page has no %s", embed)
 	}
+	youtube := `.meta a[href="https://www.youtube.com/watch?v=` + newestVideo + `"]`
+	if !b.has(youtube) {
+		t.Errorf("Watch page has no %s", youtube)
+	} else if got, want := b.text(youtube), "Open on YouTube ↗"; got != want {
+		t.Errorf("Watch page's YouTube link says %q, want %q", got, want)
+	}
 	if !eval[bool](b, `document.querySelector("iframe").getBoundingClientRect().bottom <= innerHeight`) {
 		t.Errorf("Watch page player doesn't fit in a 1280x720 viewport")
 	}
@@ -436,6 +442,12 @@ func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
 	}
 	if !inView(b, `document.querySelector('[role="status"]')`) {
 		t.Errorf("status message isn't in view after adding a channel")
+	}
+	if !eval[bool](b, `getComputedStyle(document.querySelector('[role="status"] a')).textDecorationLine.includes("underline")`) {
+		t.Errorf("channel name in the status message isn't underlined, so it doesn't look like a link")
+	}
+	if got, want := eval[string](b, `getComputedStyle(document.querySelector(".channels .name a")).color`), eval[string](b, `getComputedStyle(document.body).color`); got != want {
+		t.Errorf("channel names in the Channels table are %s, want the text colour %s", got, want)
 	}
 	row := fmt.Sprintf(`[...document.querySelectorAll("tbody tr")].find(r => r.querySelector('a[href="/channels/%s"]'))`, channelID)
 	if inView(b, row) {
@@ -548,8 +560,10 @@ func TestBrowserChannelPage(t *testing.T) {
 	if got := b.text("h2"); got != channelName {
 		t.Errorf("channel page heading says %q, want %q", got, channelName)
 	}
-	if !b.has(`a[href="` + channelURL + `"]`) {
+	if !b.has(`.meta a[href="` + channelURL + `"]`) {
 		t.Errorf("channel page doesn't link to the channel on YouTube")
+	} else if got, want := b.text(`.meta a[href="`+channelURL+`"]`), "Open on YouTube ↗"; got != want {
+		t.Errorf("channel page's YouTube link says %q, want %q", got, want)
 	}
 	if b.has(seenBadge(newestVideo)) {
 		t.Errorf("channel page marks unseen video %s as seen", newestVideo)
