@@ -378,8 +378,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		unseen = len(f.Videos)
 	}
 	c, err = s.Store.AddChannel(r.Context(), f, page.Tier, unseen)
-	var dup *store.DuplicateChannelError
-	if errors.As(err, &dup) {
+	if dup, ok := errors.AsType[*store.DuplicateChannelError](err); ok {
 		duplicate(dup.Channel)
 		return
 	}

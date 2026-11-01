@@ -3,7 +3,6 @@ package web_test
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -234,23 +233,17 @@ func (b *browser) value(sel string) string {
 	return v
 }
 
-var screenshots = flag.String("screenshots", "", "save the browser tests' screenshots in `dir`")
-
-// screenshot saves the whole page as a PNG file named after the test and name
-// in the directory given by -screenshots. Without the flag it does nothing.
+// screenshot saves the whole page as name.png in the test's artifact
+// directory, which go test keeps when run with -artifacts.
 func (b *browser) screenshot(name string) {
 	b.t.Helper()
-	if *screenshots == "" {
-		return
-	}
 	ctx, cancel := b.timeout()
 	defer cancel()
 	png, err := chromedp.Run(ctx, chromedp.FullScreenshot(100))
 	if err != nil {
 		b.t.Fatalf("screenshot %s: %v", name, err)
 	}
-	file := strings.ReplaceAll(b.t.Name(), "/", "_") + "-" + name + ".png"
-	if err := os.WriteFile(filepath.Join(*screenshots, file), png, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(b.t.ArtifactDir(), name+".png"), png, 0o644); err != nil {
 		b.t.Fatal(err)
 	}
 }
