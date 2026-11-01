@@ -26,7 +26,7 @@ const DefaultEndpoint = "https://www.youtube.com/youtubei/v1/navigation/resolve_
 // "400 FAILED_PRECONDITION". It accepts this fixed version.
 const (
 	clientName    = "WEB"
-	clientVersion = "2.20250801.01.00"
+	clientVersion = "2.20260101.00.00"
 )
 
 const maxResponseSize = 1 << 20
