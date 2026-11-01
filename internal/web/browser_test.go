@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
@@ -54,7 +53,7 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 	t.Cleanup(cancel)
 	// chromedp ties Chrome's process to the context of the first Run, so start
 	// Chrome here with ctx rather than in a step that has a timeout.
-	if err := chromedp.Run(ctx); err != nil {
+	if err := chromedp.Do(ctx); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			t.Skip("skipping browser test: Chrome isn't installed")
 		}
@@ -71,7 +70,7 @@ func (b *browser) resize(width, height int64, opts ...chromedp.EmulateViewportOp
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	if err := chromedp.Run(ctx, chromedp.EmulateViewport(width, height, opts...)); err != nil {
+	if err := chromedp.Do(ctx, chromedp.EmulateViewport(width, height, opts...)); err != nil {
 		b.t.Fatalf("resizing the viewport to %dx%d: %v", width, height, err)
 	}
 }
@@ -81,8 +80,8 @@ func eval[T any](b *browser, js string) T {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	var v T
-	if err := chromedp.Run(ctx, chromedp.Evaluate(js, &v)); err != nil {
+	v, err := chromedp.Run(ctx, chromedp.Evaluate[T](js))
+	if err != nil {
 		b.t.Fatalf("evaluating %s: %v", js, err)
 	}
 	return v
@@ -98,7 +97,7 @@ func (b *browser) open(path string) {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	resp, err := chromedp.RunResponse(ctx, chromedp.Navigate(b.url+path))
+	resp, err := chromedp.Run(ctx, chromedp.NavigateResponse(b.url+path))
 	if err != nil {
 		b.t.Fatalf("opening %s: %v", path, err)
 	}
@@ -113,7 +112,7 @@ func (b *browser) click(sel string) {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	if err := chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery)); err != nil {
+	if err := chromedp.Do(ctx, chromedp.Click(chromedp.CSS(sel))); err != nil {
 		b.t.Fatalf("clicking %s: %v", sel, err)
 	}
 }
@@ -124,7 +123,7 @@ func (b *browser) follow(sel string) int64 {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	resp, err := chromedp.RunResponse(ctx, chromedp.Click(sel, chromedp.ByQuery))
+	resp, err := chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(sel)))
 	if err != nil {
 		b.t.Fatalf("clicking %s: %v", sel, err)
 	}
@@ -148,37 +147,31 @@ func (b *browser) confirm(sel string, accept bool) string {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	dialogs := make(chan string, 1)
-	chromedp.ListenTarget(ctx, func(ev any) {
-		if ev, ok := ev.(*page.EventJavascriptDialogOpening); ok {
-			select {
-			case dialogs <- ev.Message:
-			default:
-			}
-		}
-	})
+	dialogs := chromedp.Events(ctx, page.JavascriptDialogOpening)
 	// The click doesn't return until the dialog is answered, so it runs in
 	// its own goroutine.
 	clicked := make(chan error, 1)
 	go func() {
 		if !accept {
-			clicked <- chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery))
+			clicked <- chromedp.Do(ctx, chromedp.Click(chromedp.CSS(sel)))
 			return
 		}
-		resp, err := chromedp.RunResponse(ctx, chromedp.Click(sel, chromedp.ByQuery))
+		resp, err := chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(sel)))
 		if err == nil && resp.Status != http.StatusOK {
 			err = fmt.Errorf("status %d, want 200", resp.Status)
 		}
 		clicked <- err
 	}()
 	var msg string
-	select {
-	case msg = <-dialogs:
-	case <-ctx.Done():
-		b.t.Fatalf("waiting for a dialog after clicking %s: %v", sel, ctx.Err())
-	}
-	if err := chromedp.Run(ctx, page.HandleJavaScriptDialog(accept)); err != nil {
-		b.t.Fatalf("answering the dialog after clicking %s: %v", sel, err)
+	for ev, err := range dialogs {
+		if err != nil {
+			b.t.Fatalf("waiting for a dialog after clicking %s: %v", sel, err)
+		}
+		msg = ev.Message
+		if _, err := chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept}); err != nil {
+			b.t.Fatalf("answering the dialog after clicking %s: %v", sel, err)
+		}
+		break
 	}
 	if err := <-clicked; err != nil {
 		b.t.Fatalf("clicking %s: %v", sel, err)
@@ -190,7 +183,7 @@ func (b *browser) typeInto(sel, text string) {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	if err := chromedp.Run(ctx, chromedp.SendKeys(sel, text, chromedp.ByQuery)); err != nil {
+	if err := chromedp.Do(ctx, chromedp.SendKeys(chromedp.CSS(sel), text)); err != nil {
 		b.t.Fatalf("typing into %s: %v", sel, err)
 	}
 }
@@ -199,8 +192,8 @@ func (b *browser) path() string {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	var loc string
-	if err := chromedp.Run(ctx, chromedp.Location(&loc)); err != nil {
+	loc, err := chromedp.Run(ctx, chromedp.Location())
+	if err != nil {
 		b.t.Fatal(err)
 	}
 	return strings.TrimPrefix(loc, b.url)
@@ -210,8 +203,8 @@ func (b *browser) has(sel string) bool {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	var nodes []*cdp.Node
-	if err := chromedp.Run(ctx, chromedp.Nodes(sel, &nodes, chromedp.ByQuery, chromedp.AtLeast(0))); err != nil {
+	nodes, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSS(sel), chromedp.AtLeast(0)))
+	if err != nil {
 		b.t.Fatalf("looking for %s: %v", sel, err)
 	}
 	return len(nodes) > 0
@@ -223,8 +216,8 @@ func (b *browser) text(sel string) string {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	var s string
-	if err := chromedp.Run(ctx, chromedp.Text(sel, &s, chromedp.ByQuery)); err != nil {
+	s, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS(sel)))
+	if err != nil {
 		b.t.Fatalf("reading the text of %s: %v", sel, err)
 	}
 	return s
@@ -234,8 +227,8 @@ func (b *browser) value(sel string) string {
 	b.t.Helper()
 	ctx, cancel := b.timeout()
 	defer cancel()
-	var v string
-	if err := chromedp.Run(ctx, chromedp.Value(sel, &v, chromedp.ByQuery)); err != nil {
+	v, err := chromedp.Run(ctx, chromedp.Value(chromedp.CSS(sel)))
+	if err != nil {
 		b.t.Fatalf("reading the value of %s: %v", sel, err)
 	}
 	return v
@@ -252,8 +245,8 @@ func (b *browser) screenshot(name string) {
 	}
 	ctx, cancel := b.timeout()
 	defer cancel()
-	var png []byte
-	if err := chromedp.Run(ctx, chromedp.FullScreenshot(&png, 100)); err != nil {
+	png, err := chromedp.Run(ctx, chromedp.FullScreenshot(100))
+	if err != nil {
 		b.t.Fatalf("screenshot %s: %v", name, err)
 	}
 	file := strings.ReplaceAll(b.t.Name(), "/", "_") + "-" + name + ".png"

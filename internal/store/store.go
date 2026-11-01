@@ -123,7 +123,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// _txlock=immediate makes a transaction take the write lock when it
 	// begins, so it waits for the busy timeout. A deferred transaction that
 	// reads and then writes can fail at once with SQLITE_BUSY.
-	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	dsn := path + "?_busy_timeout=5000&_foreign_keys=1&_journal_mode=WAL&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
