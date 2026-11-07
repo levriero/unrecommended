@@ -1,0 +1,16 @@
+services:
+  unrecommended:
+    build: .
+    image: localhost/unrecommended
+    ports:
+      - "8080:8080"
+    volumes:
+      - data:/data
+    environment:
+      UNRECOMMENDED_ALLOWED_HOSTS: ${UNRECOMMENDED_ALLOWED_HOSTS:-}
+    # When it stops, the app waits up to 60 seconds for requests in progress.
+    stop_grace_period: 70s
+    restart: unless-stopped
+
+volumes:
+  data:
