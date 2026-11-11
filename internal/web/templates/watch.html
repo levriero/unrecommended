@@ -1,6 +1,6 @@
 {{template "head" (page .Title "")}}
 <div class="watch">
-	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
 	<h2>{{.Title}}</h2>
 	<p class="meta">
 		{{.ChannelName}} · {{ago .Published}} ·
