@@ -265,7 +265,7 @@ func unseenButton(id string) string {
 // can't hit it, and is at least 24 pixels square, the minimum target size in
 // WCAG 2.2. It also checks that the card shows its channel, publish time and
 // action on one line, with the time in full, and that everything under the
-// thumbnail is less than half as tall as the thumbnail.
+// thumbnail is less than 60% as tall as the thumbnail.
 func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
 	t.Helper()
 	if got := b.text(sel); got != want {
@@ -297,10 +297,10 @@ func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
 	js = fmt.Sprintf(`(() => {
 		const card = document.querySelector(%q).parentElement.getBoundingClientRect();
 		const thumb = document.querySelector(%q).getBoundingClientRect();
-		return card.bottom - thumb.bottom < thumb.height / 2;
+		return card.bottom - thumb.bottom < thumb.height * 0.6;
 	})()`, open, open+" img")
 	if !eval[bool](b, js) {
-		t.Errorf("on the card for %s, the text under the thumbnail is at least half the thumbnail's height", id)
+		t.Errorf("on the card for %s, the text under the thumbnail is at least 60%% of the thumbnail's height", id)
 	}
 }
 

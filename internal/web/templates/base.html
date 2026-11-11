@@ -30,7 +30,7 @@
 		<div class="card">
 			<form method="post" action="/videos/{{.ID}}/open">
 				<button class="open">
-					<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy">
+					<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
 					{{if .Seen}}
 						<span class="seen">Seen</span>
 					{{end}}
