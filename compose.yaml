@@ -8,6 +8,12 @@ services:
       - data:/data
     environment:
       UNRECOMMENDED_ALLOWED_HOSTS: ${UNRECOMMENDED_ALLOWED_HOSTS:-}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/unrecommended", "-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
     # When it stops, the app waits up to 60 seconds for requests in progress.
     stop_grace_period: 70s
     restart: unless-stopped

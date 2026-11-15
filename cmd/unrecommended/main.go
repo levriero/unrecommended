@@ -5,12 +5,17 @@
 //
 // Usage:
 //
-//	unrecommended [-dev]
+//	unrecommended [-dev] [-healthcheck]
 //
 // The -dev flag runs a development instance that can run alongside the normal
 // one: it serves on port 8081, keeps its state in unrecommended-dev.db, and
 // leaves unseen every video already in a new channel's feed that could appear
 // on the home page, so the home page fills straight away.
+//
+// The -healthcheck flag requests the home page of the instance already running
+// on this machine and exits with status 1 if it does not answer 200 OK. The
+// container image has no shell or HTTP client, so container health checks run
+// this instead.
 //
 // The app answers requests for IP addresses, "localhost" and names ending in
 // ".localhost". To use it through another host name, such as
@@ -23,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,11 +48,35 @@ import (
 
 func main() {
 	dev := flag.Bool("dev", false, "run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
+	healthcheck := flag.Bool("healthcheck", false, "check that the running instance answers its home page, and exit")
 	flag.Parse()
-	if err := run(*dev); err != nil {
+	var err error
+	if *healthcheck {
+		err = checkHealth(*dev)
+	} else {
+		err = run(*dev)
+	}
+	if err != nil {
 		slog.Error("exiting", "err", err)
 		os.Exit(1)
 	}
+}
+
+func checkHealth(dev bool) error {
+	url := "http://127.0.0.1:8080/"
+	if dev {
+		url = "http://127.0.0.1:8081/"
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check: %s", resp.Status)
+	}
+	return nil
 }
 
 func run(dev bool) error {
