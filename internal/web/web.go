@@ -53,12 +53,12 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 		}
 		return "/static/" + name + "?v=" + v, nil
 	},
-	"cards": func(videos []store.Video, action string) grid {
-		var g grid
+	"cards": func(videos []store.Video, action string) []card {
+		cards := make([]card, 0, len(videos))
 		for _, v := range videos {
-			g.Cards = append(g.Cards, card{Video: v, Action: action})
+			cards = append(cards, card{Video: v, Action: action})
 		}
-		return g
+		return cards
 	},
 }).ParseFS(templateFS, "templates/*.html"))
 
@@ -214,8 +214,30 @@ func (s *Server) open(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.Dismiss, back(r, "/"),
-		"Only unseen videos from subscribed channels can be dismissed.")
+	if !s.mutate(w, r, s.Store.Dismiss, "Only unseen videos from subscribed channels can be dismissed.") {
+		return
+	}
+	switch r.Header.Get("X-Unrecommended-Response") {
+	case "empty":
+		w.WriteHeader(http.StatusNoContent)
+	case "card":
+		v, err := s.Store.Video(r.Context(), r.PathValue("id"))
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		c := card{Video: v, Back: channelPath(v.ChannelID), Seen: !v.SeenAt.IsZero()}
+		if c.Seen && !v.SeenByStore {
+			c.Action = "unseen"
+		}
+		s.render(w, r, http.StatusOK, "card", c)
+	default:
+		http.Redirect(w, r, back(r, "/"), http.StatusSeeOther)
+	}
 }
 
 func (s *Server) unseen(w http.ResponseWriter, r *http.Request) {
@@ -237,25 +259,28 @@ func back(r *http.Request, def string) string {
 	return p
 }
 
-// update calls fn with the video or channel ID in the request's path and
-// redirects to location. It replies 404 Not Found if fn returns an error
-// wrapping store.ErrNotFound, and 409 Conflict with the message refused if fn
-// returns an error wrapping store.ErrNotAllowed.
+// update runs a mutation and redirects to location on success.
 func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, location, refused string) {
+	if s.mutate(w, r, fn, refused) {
+		http.Redirect(w, r, location, http.StatusSeeOther)
+	}
+}
+
+// mutate calls fn with the ID in the request's path and reports success. On
+// failure it writes an error response, using refused for store.ErrNotAllowed.
+func (s *Server) mutate(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, refused string) bool {
 	err := fn(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		http.NotFound(w, r)
-		return
-	}
-	if errors.Is(err, store.ErrNotAllowed) {
+	case errors.Is(err, store.ErrNotAllowed):
 		http.Error(w, refused, http.StatusConflict)
-		return
-	}
-	if err != nil {
+	case err != nil:
 		s.serverError(w, r, err)
-		return
+	default:
+		return true
 	}
-	http.Redirect(w, r, location, http.StatusSeeOther)
+	return false
 }
 
 func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
@@ -267,20 +292,18 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "seen.html", videos)
 }
 
-// A grid is the data for the grid template. Back is the path that the cards'
-// actions return to; if it is empty, each action returns to its own page.
-type grid struct {
-	Cards []card
-	Back  string
-}
-
-// A card is a video in a grid. Action is "dismiss" or "unseen" for a card
-// with that action, or empty for a card with none. Seen marks the card's
-// thumbnail as seen, for a grid that mixes seen and unseen videos.
+// A card is a video in a grid. Action is "dismiss", "unseen" or empty.
+// Seen marks the thumbnail as seen in a grid that mixes seen and unseen videos.
+// Back is the channel page to return to, or empty to use the action's default.
 type card struct {
 	store.Video
 	Action string
 	Seen   bool
+	Back   string
+}
+
+func channelPath(id string) string {
+	return "/channels/" + url.PathEscape(id)
 }
 
 func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +321,7 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	g := grid{Back: "/channels/" + url.PathEscape(c.ID)}
+	var cards []card
 	for _, v := range videos {
 		seen := !v.SeenAt.IsZero()
 		var action string
@@ -308,12 +331,12 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 		case seen && !v.SeenByStore:
 			action = "unseen"
 		}
-		g.Cards = append(g.Cards, card{Video: v, Action: action, Seen: seen})
+		cards = append(cards, card{Video: v, Action: action, Seen: seen, Back: channelPath(c.ID)})
 	}
 	s.render(w, r, http.StatusOK, "channel.html", struct {
 		Channel store.Channel
-		Videos  grid
-	}{c, g})
+		Videos  []card
+	}{c, cards})
 }
 
 type channelsPage struct {

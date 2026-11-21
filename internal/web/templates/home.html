@@ -2,13 +2,13 @@
 <h2>Subscriptions</h2>
 {{with .Subscriptions}}
 	{{template "grid" cards . "dismiss"}}
-{{else}}
-	<p class="empty">Nothing new.</p>
 {{end}}
+<p class="empty" data-dismiss-empty tabindex="-1"{{if .Subscriptions}} hidden{{end}}>Nothing new.</p>
 <h2>Following</h2>
 {{with .Following}}
 	{{template "grid" cards . ""}}
 {{else}}
 	<p class="empty">Nothing new.</p>
 {{end}}
+{{template "dismiss-script"}}
 {{template "foot"}}

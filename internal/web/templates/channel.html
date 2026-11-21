@@ -7,9 +7,10 @@
 {{with .Channel.LastError}}
 	<p class="failing">{{.}} (failing since {{ago $.Channel.FailingSince}})</p>
 {{end}}
-{{if .Videos.Cards}}
+{{if .Videos}}
 	{{template "grid" .Videos}}
 {{else}}
 	<p class="empty">No videos yet.</p>
 {{end}}
+{{template "dismiss-script"}}
 {{template "foot"}}

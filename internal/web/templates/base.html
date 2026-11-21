@@ -27,37 +27,46 @@
 
 {{define "grid" -}}
 <div class="grid">
-	{{range .Cards}}
-		<div class="card">
-			<form method="post" action="/videos/{{.ID}}/open">
-				<button class="open">
-					<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-					{{if .Seen}}
-						<span class="seen">Seen</span>
-					{{end}}
-					<span class="title">{{.Title}}</span>
-				</button>
-			</form>
-			<div class="footer">
-				<span class="meta">
-					<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
-					<span class="published">· {{ago .Published}}</span>
-				</span>
-				{{if eq .Action "dismiss"}}
-					<form method="post" action="/videos/{{.ID}}/dismiss">
-						{{template "back" $.Back}}
-						<button aria-label="Mark {{.Title}} seen">Mark seen</button>
-					</form>
-				{{else if eq .Action "unseen"}}
-					<form method="post" action="/videos/{{.ID}}/unseen">
-						{{template "back" $.Back}}
-						<button aria-label="Mark {{.Title}} unseen">Mark unseen</button>
-					</form>
-				{{end}}
-			</div>
-		</div>
+	{{range .}}
+		{{template "card" .}}
 	{{end}}
 </div>
+{{end}}
+
+{{define "card" -}}
+<div class="card" data-video-card>
+	<form method="post" action="/videos/{{.ID}}/open">
+		<button class="open" data-video-open>
+			<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{if .Seen}}
+				<span class="seen">Seen</span>
+			{{end}}
+			<span class="title">{{.Title}}</span>
+		</button>
+	</form>
+	<div class="footer">
+		<span class="meta">
+			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
+			<span class="published">· {{ago .Published}}</span>
+		</span>
+		{{if eq .Action "dismiss"}}
+			<form method="post" action="/videos/{{.ID}}/dismiss" data-dismiss="{{if .Back}}card{{else}}empty{{end}}">
+				{{template "back" .Back}}
+				<button aria-label="Mark {{.Title}} seen">Mark seen</button>
+			</form>
+		{{else if eq .Action "unseen"}}
+			<form method="post" action="/videos/{{.ID}}/unseen">
+				{{template "back" .Back}}
+				<button data-video-unseen aria-label="Mark {{.Title}} unseen">Mark unseen</button>
+			</form>
+		{{end}}
+	</div>
+	{{if eq .Action "dismiss"}}<p class="dismiss-error" role="alert" data-dismiss-error></p>{{end}}
+</div>
+{{end}}
+
+{{define "dismiss-script" -}}
+<script type="module" src="{{static "dismiss.js"}}"></script>
 {{end}}
 
 {{define "back" -}}

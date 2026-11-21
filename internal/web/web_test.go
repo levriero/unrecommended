@@ -282,6 +282,40 @@ func TestRecentlySeenOmitsBacklog(t *testing.T) {
 	}
 }
 
+func TestDismissEnhancedResponse(t *testing.T) {
+	for _, tc := range []struct {
+		mode, site string
+		status     int
+	}{
+		{"empty", "same-origin", http.StatusNoContent},
+		{"card", "same-origin", http.StatusOK},
+		{"empty", "cross-site", http.StatusForbidden},
+	} {
+		t.Run(tc.mode+"/"+tc.site, func(t *testing.T) {
+			srv := newServer(t, false)
+			addChannel(t, srv, channelURL, store.Subscribed)
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/dismiss", nil)
+			req.Header.Set("X-Unrecommended-Response", tc.mode)
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != tc.status || rec.Header().Get("Location") != "" {
+				t.Fatalf("enhanced POST = %d to %q, want %d without a redirect", rec.Code, rec.Header().Get("Location"), tc.status)
+			}
+			if tc.status == http.StatusNoContent && rec.Body.Len() != 0 {
+				t.Errorf("empty response contained %q", rec.Body.String())
+			}
+			if tc.status == http.StatusOK && !strings.Contains(rec.Body.String(), "/videos/"+newestVideo+"/unseen") {
+				t.Errorf("card response doesn't offer Mark unseen: %s", rec.Body.String())
+			}
+			v, err := srv.Store.Video(t.Context(), newestVideo)
+			if err != nil || v.SeenAt.IsZero() != (tc.status == http.StatusForbidden) {
+				t.Errorf("Video after POST: SeenAt = %v, err = %v", v.SeenAt, err)
+			}
+		})
+	}
+}
+
 func TestDismissOnlyOnSubscriptions(t *testing.T) {
 	tests := []struct {
 		tier store.Tier
