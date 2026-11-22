@@ -6,33 +6,28 @@ It keeps the channels you follow in a single SQLite file, and checks your channe
 
 ## Running it with Docker
 
-```yaml
-services:
-  unrecommended:
-    build: https://github.com/levriero/unrecommended.git
-    ports:
-      - "8080:8080"
-    volumes:
-      - data:/data
-    stop_grace_period: 70s
-    restart: unless-stopped
+Clone the repository and run:
 
-volumes:
-  data:
+```sh
+docker compose up -d --build
 ```
+
+Open <http://localhost:8080>. The [Compose file](compose.yaml) keeps the database in a volume called `data`.
 
 ## Running it with Go
 
-You'll need Go 1.27. From a clone of the repository:
+You'll need Go 1.27.3 or later. From a clone of the repository:
 
-```
+```sh
 go run ./cmd/unrecommended
 ```
 
 The app serves on port 8080 and keeps the SQLite database in `unrecommended.db`, in the directory you run the command from.
 
+## Using your own hostname
+
+If you want to open the app at a name like `unrecommended.lan`, set `UNRECOMMENDED_ALLOWED_HOSTS` before starting it. Separate multiple names with commas. You don't need to set this for `localhost` or an IP address.
+
 ## Working on it
 
-`go run ./cmd/unrecommended -dev` starts a development copy on port 8081 with its own database: `unrecommended-dev.db`. Channels you add to it come with their existing videos still unseen, so you get a full home page to look at straight away.
-
-Before you send a change read [CONVENTIONS.md](CONVENTIONS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development copy and how to run the tests.
