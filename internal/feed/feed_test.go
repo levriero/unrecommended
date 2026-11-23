@@ -16,7 +16,6 @@ import (
 	"github.com/levriero/unrecommended/internal/feed"
 )
 
-// channelID is the ID of the channel whose feed is saved in testdata/uploads.xml.
 const channelID = "UC_BzFbxG2za3bp5NRRRXJSw"
 
 func readTestdata(t *testing.T, name string) []byte {
@@ -176,12 +175,12 @@ func TestFetchRejectsInvalidChannelID(t *testing.T) {
 
 	for _, id := range []string{
 		"",
-		"_BzFbxG2za3bp5NRRRXJSw",       // no UC prefix
-		"UC_BzFbxG2za3bp5NRRRXJS",      // too short
-		"UC_BzFbxG2za3bp5NRRRXJSww",    // too long
-		"UC_BzFbxG2za3bp5NRRRXJS&",     // not URL-safe base64
-		"UULF_BzFbxG2za3bp5NRRRXJSw",   // a playlist ID
-		"https://www.youtube.com/@foo", // a URL
+		"_BzFbxG2za3bp5NRRRXJSw",
+		"UC_BzFbxG2za3bp5NRRRXJS",
+		"UC_BzFbxG2za3bp5NRRRXJSww",
+		"UC_BzFbxG2za3bp5NRRRXJS&",
+		"UULF_BzFbxG2za3bp5NRRRXJSw",
+		"https://www.youtube.com/@foo",
 	} {
 		if _, err := c.Fetch(t.Context(), id); err == nil {
 			t.Errorf("Fetch(%q) succeeded, want error", id)
@@ -225,10 +224,8 @@ func TestFetchRejectsOversizedFeed(t *testing.T) {
 	}
 }
 
-// bubbleClient returns an HTTP client for tests that run in a synctest
-// bubble, where retry delays take no real time. The bubble's clock doesn't
-// advance while a goroutine in it waits on the network, so the client keeps
-// no idle connections and the tests start their servers outside the bubble.
+// A synctest bubble's clock doesn't advance while a goroutine in it waits on
+// the network.
 func bubbleClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 }

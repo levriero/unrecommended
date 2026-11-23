@@ -6,15 +6,6 @@ import (
 	"fmt"
 )
 
-// migrations holds the SQL that brings the schema from each version to the
-// next: migrations[i] upgrades version i to i+1. The schema's version is kept
-// in SQLite's user_version, which is 0 in a new database. Add new versions to
-// the end and never edit one that has been released.
-//
-// Times are stored as Unix milliseconds. A video's seen_by is 'user' if it was
-// marked seen through MarkSeen or Dismiss and 'app' if the store marked it
-// seen itself. Its in_feed is 1 if the channel's latest successful fetch
-// listed it.
 var migrations = []string{
 	`CREATE TABLE channel (
 		id              TEXT NOT NULL PRIMARY KEY,

@@ -107,15 +107,13 @@ type Store struct {
 	db *sql.DB
 }
 
-// Open connects to the SQLite database at path, creating the file if it
-// doesn't exist, and brings its schema up to date. The directory must already exist.
-// The database uses SQLite's write-ahead log, so while it is open SQLite keeps
-// two more files next to it, with "-wal" and "-shm" added to the name.
+// Open opens the SQLite database at path, creating the file but not its
+// directory, and brings its schema up to date. While the database is open,
+// SQLite keeps its write-ahead log in two more files next to it, with "-wal"
+// and "-shm" added to the name.
 //
-// Open returns an error if path is empty or contains a '?', either of which
-// stops the driver from reading the connection parameters Open adds to path,
-// or if the database's schema is newer than this version of the package
-// knows.
+// Open returns an error if path is empty or contains a '?', or if the schema
+// is newer than this package knows.
 func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {
 		return nil, errors.New("store: open: empty path")
@@ -402,8 +400,7 @@ func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
 }
 
 // RecentlySeen returns the videos marked seen by MarkSeen or Dismiss, most
-// recently seen first. Videos that the store marked seen itself, in AddChannel or SetTier,
-// aren't listed.
+// recently seen first. It omits videos that AddChannel or SetTier marked seen.
 func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
 	videos, err := s.videos(ctx, "WHERE v.seen_by = ? ORDER BY v.seen_at DESC, v.id", seenByUser)
 	if err != nil {
@@ -497,8 +494,6 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 	return nil
 }
 
-// videoState returns the tier of the video's channel and the video's seen_by,
-// which is null if the video is unseen.
 func videoState(ctx context.Context, q querier, id string) (Tier, sql.Null[string], error) {
 	var (
 		tier   Tier
@@ -560,8 +555,6 @@ func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-// execOne runs a statement that should change one row, and returns
-// ErrNotFound if it changed none.
 func execOne(ctx context.Context, q querier, query string, args ...any) error {
 	res, err := q.ExecContext(ctx, query, args...)
 	if err != nil {
@@ -612,10 +605,6 @@ func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 	return c, nil
 }
 
-// putVideos marks videos as listed by the latest fetch of the channel with
-// the given ID. It adds the ones the store doesn't have, as seen at seenAt if
-// it is valid and as unseen otherwise, and updates only the title of the
-// others.
 func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.Video, seenAt sql.Null[int64]) error {
 	seenBy := sql.Null[string]{V: seenByApp, Valid: seenAt.Valid}
 
@@ -637,8 +626,6 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 	return nil
 }
 
-// videos returns the videos selected by clause, which follows a FROM clause
-// that names the video table v and its channel c.
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
 	//nolint:gosec // every caller passes literal SQL and puts values in args
 	rows, err := s.db.QueryContext(ctx, `

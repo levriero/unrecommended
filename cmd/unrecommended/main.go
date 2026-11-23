@@ -7,21 +7,18 @@
 //
 //	unrecommended [-dev] [-healthcheck]
 //
-// The -dev flag runs a development instance that can run alongside the normal
-// one: it serves on port 8081, keeps its state in unrecommended-dev.db, and
-// leaves unseen every video already in a new channel's feed that could appear
-// on the home page, so the home page fills straight away.
+// The -dev flag runs a development instance alongside the normal one: it
+// serves on port 8081, keeps its state in unrecommended-dev.db, and leaves
+// unseen every video already in a new channel's feed that could appear on the
+// home page.
 //
-// The -healthcheck flag requests the home page of the instance already running
-// on this machine and exits with status 1 if it does not answer 200 OK. The
-// container image has no shell or HTTP client, so container health checks run
-// this instead.
+// The -healthcheck flag requests the home page of the instance running on this
+// machine and exits with status 1 if it does not answer 200 OK.
 //
 // The app answers requests for IP addresses, "localhost" and names ending in
-// ".localhost". To use it through another host name, such as
-// "unrecommended.lan", list the name in UNRECOMMENDED_ALLOWED_HOSTS, separated
-// by commas from any others. The app replies 400 Bad Request to requests for
-// any other host, which blocks DNS rebinding.
+// ".localhost", plus the comma-separated host names in
+// UNRECOMMENDED_ALLOWED_HOSTS, such as "unrecommended.lan". It replies 400 Bad
+// Request to requests for any other host.
 package main
 
 import (
@@ -145,8 +142,6 @@ func run(dev bool) error {
 
 	wg.Go(func() {
 		<-ctx.Done()
-		// Adding a channel waits for Fetch, which retries a failing feed, so
-		// give requests in progress up to a minute to finish.
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 

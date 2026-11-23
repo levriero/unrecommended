@@ -23,16 +23,12 @@ import (
 	"github.com/levriero/unrecommended/internal/web"
 )
 
-// A browser is a tab in headless Chrome that shows pages from a test server.
 type browser struct {
 	t   *testing.T
 	ctx context.Context
 	url string
 }
 
-// newBrowser starts srv on a test server and opens a tab in headless Chrome
-// for it. It skips the test with -short, or if Chrome isn't installed and
-// REQUIRE_CHROME is unset.
 func newBrowser(t *testing.T, srv *web.Server) *browser {
 	t.Helper()
 
@@ -44,9 +40,7 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 	t.Cleanup(ts.Close)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		// Chrome fails to resolve every host except 127.0.0.1, where the test
-		// server listens, so pages never reach YouTube. The rule applies to IP
-		// addresses as well as names.
+		// Chrome's host-resolver-rules apply to IP addresses as well as names.
 		chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"),
 		chromedp.Flag("no-proxy-server", true),
 	)
@@ -70,8 +64,6 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 	return b
 }
 
-// resize sets the size of the browser's viewport in CSS pixels. Options such
-// as chromedp.EmulateTouch change how the browser presents itself to pages.
 func (b *browser) resize(width, height int64, opts ...chromedp.EmulateViewportOption) {
 	b.t.Helper()
 
@@ -83,7 +75,6 @@ func (b *browser) resize(width, height int64, opts ...chromedp.EmulateViewportOp
 	}
 }
 
-// eval returns the value of the JavaScript expression js on the current page.
 func eval[T any](b *browser, js string) T {
 	b.t.Helper()
 
@@ -98,8 +89,6 @@ func eval[T any](b *browser, js string) T {
 	return v
 }
 
-// timeout limits each step, so that a click that doesn't navigate fails the
-// test instead of blocking until go test times out.
 func (b *browser) timeout() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(b.ctx, 10*time.Second)
 }
@@ -120,8 +109,6 @@ func (b *browser) open(path string) {
 	}
 }
 
-// click clicks the element that matches the CSS selector sel, for an element
-// that doesn't load a page, such as a radio button.
 func (b *browser) click(sel string) {
 	b.t.Helper()
 
@@ -133,8 +120,6 @@ func (b *browser) click(sel string) {
 	}
 }
 
-// follow clicks the link or button that matches the CSS selector sel, waits
-// for the page it leads to and returns that page's status.
 func (b *browser) follow(sel string) int64 {
 	b.t.Helper()
 
@@ -149,8 +134,6 @@ func (b *browser) follow(sel string) int64 {
 	return resp.Status
 }
 
-// followTo is like follow, and fails the test unless the page it leads to is
-// path with status 200.
 func (b *browser) followTo(sel, path string) {
 	b.t.Helper()
 
@@ -159,10 +142,6 @@ func (b *browser) followTo(sel, path string) {
 	}
 }
 
-// confirm clicks the button that matches the CSS selector sel, answers the
-// dialog that the click opens with OK if accept is true or Cancel if not, and
-// returns the dialog's message. If accept is true, confirm waits for the page
-// the click leads to and fails the test unless its status is 200.
 func (b *browser) confirm(sel string, accept bool) string {
 	b.t.Helper()
 
@@ -170,8 +149,7 @@ func (b *browser) confirm(sel string, accept bool) string {
 	defer cancel()
 
 	dialogs := chromedp.Events(ctx, page.JavascriptDialogOpening)
-	// The click doesn't return until the dialog is answered, so it runs in
-	// its own goroutine.
+	// chromedp's click doesn't return until the dialog is answered.
 	clicked := make(chan error, 1)
 
 	go func() {
@@ -250,8 +228,6 @@ func (b *browser) has(sel string) bool {
 	return len(nodes) > 0
 }
 
-// text returns the visible text of the element that matches the CSS selector
-// sel.
 func (b *browser) text(sel string) string {
 	b.t.Helper()
 
@@ -280,8 +256,7 @@ func (b *browser) value(sel string) string {
 	return v
 }
 
-// screenshot saves the whole page as name.png in the test's artifact
-// directory, which go test keeps when run with -artifacts.
+// go test keeps t.ArtifactDir() only when run with -artifacts.
 func (b *browser) screenshot(name string) {
 	b.t.Helper()
 
@@ -310,12 +285,8 @@ func unseenButton(id string) string {
 	return `form[action="/videos/` + id + `/unseen"] button`
 }
 
-// checkCardAction checks that the action button sel on the card for video id
-// reads want, sits below the card's thumbnail so that a tap on the thumbnail
-// can't hit it, and is at least 24 pixels square, the minimum target size in
-// WCAG 2.2. It also checks that the card shows its channel, publish time and
-// action on one line, with the time in full, and that everything under the
-// thumbnail is less than 60% as tall as the thumbnail.
+// 24 CSS pixels square is the minimum target size in WCAG 2.2:
+// https://www.w3.org/TR/WCAG22/#target-size-minimum
 func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
 	t.Helper()
 
@@ -437,7 +408,6 @@ func TestBrowserDismissInPlace(t *testing.T) {
 	b.resize(390, 700)
 	b.open("/")
 
-	// Use a card far enough down the feed that a jump to the top is noticeable.
 	videos, err := srv.Store.Subscriptions(t.Context())
 	if err != nil || len(videos) < 7 {
 		t.Fatalf("Subscriptions: %d videos, %v; need at least 7", len(videos), err)
@@ -553,7 +523,6 @@ func TestBrowserDismissFailure(t *testing.T) {
 	b := newBrowser(t, srv)
 	b.resize(390, 220)
 	b.open("/")
-	// A stale page can still offer Mark seen after the channel stops being a subscription.
 	if err := srv.Store.SetTier(t.Context(), channelID, store.Followed); err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +634,6 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 
 func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
 	srv := newServer(t, false)
-	// These sort before the added channel, which puts its row below the fold.
 	for i := range 20 {
 		f := &feed.Feed{ChannelID: fmt.Sprintf("UCfiller%014d", i), ChannelName: fmt.Sprintf("Channel %02d", i)}
 		if _, err := srv.Store.AddChannel(t.Context(), f, store.Followed, 0); err != nil {
@@ -728,15 +696,11 @@ func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
 	}
 }
 
-// inView reports whether the element that the JavaScript expression el
-// returns is wholly inside the viewport.
 func inView(b *browser, el string) bool {
 	b.t.Helper()
 	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.bottom <= innerHeight)(%s.getBoundingClientRect())`, el))
 }
 
-// checkChannelRow checks that the Channels table has a row for the channel
-// with the given ID that names it and shows tier.
 func checkChannelRow(t *testing.T, b *browser, id string, tier store.Tier) {
 	t.Helper()
 

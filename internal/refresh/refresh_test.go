@@ -20,22 +20,14 @@ import (
 )
 
 const (
-	// goodChannel is the channel whose feed is saved in testdata/uploads.xml.
-	// Its newest video is newestVideo.
 	goodChannel = "UC_BzFbxG2za3bp5NRRRXJSw"
 	newestVideo = "1BL7yrV1BBQ"
 
-	// badChannel's feed always returns 404.
 	badChannel = "UCbbbbbbbbbbbbbbbbbbbbbb"
 
-	// goneVideo is a video that the store has for goodChannel but that its
-	// feed no longer lists.
 	goneVideo = "gonegonegon"
 )
 
-// serveFeeds starts a server outside the synctest bubble that serves
-// testdata/uploads.xml for goodChannel and 404 for every other channel, and
-// counts the requests for each channel's playlist.
 func serveFeeds(t *testing.T) (string, *requestCounts) {
 	t.Helper()
 
@@ -80,9 +72,6 @@ func (c *requestCounts) get(id string) int {
 	return c.m[id]
 }
 
-// setup opens a store in the bubble and adds goodChannel as subscribed with
-// goneVideo in place of newestVideo, so that a refresh adds newestVideo and
-// leaves goneVideo out of the latest fetch.
 func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 	t.Helper()
 
@@ -112,9 +101,8 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 		t.Fatal(err)
 	}
 
-	// An idle connection leaves a transport goroutine in the bubble waiting
-	// on the network, and the bubble's clock doesn't advance while it waits,
-	// so the client keeps no idle connections.
+	// A synctest bubble's clock doesn't advance while an idle connection's
+	// transport goroutine waits on the network.
 	client := &feed.Client{
 		HTTPClient: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}},
 		Endpoint:   endpoint,
@@ -124,8 +112,6 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 	return s, &refresh.Refresher{Store: s, Feeds: client}
 }
 
-// start runs r in a goroutine and returns a function that stops it and
-// waits for it to return.
 func start(t *testing.T, r *refresh.Refresher) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())

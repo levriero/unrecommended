@@ -1,5 +1,3 @@
-# Cross-compile on the build host's platform, so that building for another
-# architecture doesn't run Go under emulation.
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.3-trixie AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
@@ -14,8 +12,7 @@ RUN mkdir /out/data
 
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/unrecommended /usr/local/bin/unrecommended
-# A new named volume takes its owner from /data, so the app can write its
-# database.
+# A new named volume takes its owner from /data, so the app can write to it.
 COPY --from=build --chown=65532:65532 /out/data /data
 WORKDIR /data
 VOLUME /data

@@ -53,12 +53,12 @@ type Resolver struct {
 // "https://www.youtube.com/@name", "youtube.com/c/name" or
 // "https://www.youtube.com/channel/UC…/videos", and a bare "@name" handle.
 //
-// Resolve reads the ID from a /channel/ URL itself. For other URLs it asks
-// YouTube, and returns an error wrapping ErrNotChannel if YouTube doesn't
-// know the URL or says it points to something other than a channel. It also
-// wraps ErrNotChannel for input that isn't a youtube.com URL. Any other error
-// means Resolve couldn't reach YouTube or couldn't use its reply, such as a
-// status other than 200 or 404; Resolve doesn't retry.
+// Resolve reads the ID from a /channel/ URL without a request and asks
+// YouTube about other URLs. It returns an error wrapping ErrNotChannel if the
+// input isn't a youtube.com URL, or YouTube doesn't know it or says it points
+// to something other than a channel. Any other error means Resolve couldn't
+// reach YouTube or use its reply, such as a status other than 200 or 404.
+// Resolve doesn't retry.
 func (r *Resolver) Resolve(ctx context.Context, rawURL string) (string, error) {
 	u, err := parse(rawURL)
 	if err != nil {
@@ -82,8 +82,6 @@ func (r *Resolver) Resolve(ctx context.Context, rawURL string) (string, error) {
 	return id, nil
 }
 
-// parse returns rawURL as an https://www.youtube.com URL without a query or
-// fragment.
 func parse(rawURL string) (*url.URL, error) {
 	s := strings.TrimSpace(rawURL)
 	if strings.HasPrefix(s, "@") {
@@ -163,7 +161,7 @@ func (r *Resolver) resolve(ctx context.Context, channelURL string) (string, erro
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseSize)).Decode(&respBody); err != nil {
 		return "", fmt.Errorf("reading YouTube's reply: %w", err)
 	}
-	// A video URL resolves to a watchEndpoint and has no browseId.
+	// YouTube resolves a video URL to a watchEndpoint, which has no browseId.
 	id := respBody.Endpoint.BrowseEndpoint.BrowseID
 	if !feed.ValidChannelID(id) {
 		return "", ErrNotChannel

@@ -35,8 +35,6 @@ var templateFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-// staticVersions maps the name of each file in static, such as "style.css",
-// to a hash of its contents.
 var staticVersions = hashStatic()
 
 var staticFiles = http.FileServerFS(staticFS)
@@ -64,8 +62,6 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 }).ParseFS(templateFS, "templates/*.html"))
 
-// unseenOnAdd is how many of a newly added channel's most recent videos stay
-// unseen, so the channel shows on the home page straight away.
 const unseenOnAdd = 3
 
 // A Server handles the app's HTTP requests. Store, Feeds and Resolver must
@@ -81,15 +77,12 @@ type Server struct {
 
 	// AllowedHosts lists host names, without ports, that the server answers
 	// to as well as IP addresses, "localhost" and names ending in
-	// ".localhost". The server replies 400 Bad Request to a request for any
-	// other host, which stops a web page that has rebound its own domain name
-	// to the server's address from using the app.
+	// ".localhost". The server replies 400 Bad Request to any other host.
 	AllowedHosts []string
 
 	// Dev makes all of a newly added channel's videos unseen, instead of
-	// only its 3 most recent, so the home page fills when trying the app out.
-	// A followed channel's videos older than store.FollowWindow are still
-	// stored as seen.
+	// only its 3 most recent. A followed channel's videos older than
+	// store.FollowWindow are still stored as seen.
 	Dev bool
 }
 
@@ -139,10 +132,6 @@ func hashStatic() map[string]string {
 	return versions
 }
 
-// serveStatic serves a file from static. A request whose v parameter matches
-// the file's hash, as in the URLs the static template function writes, can be
-// cached for a year, because a new build that changes the file changes the
-// URL. Any other request must be revalidated.
 func serveStatic(w http.ResponseWriter, r *http.Request) {
 	v, ok := staticVersions[strings.TrimPrefix(r.URL.Path, "/static/")]
 	if !ok {
@@ -183,9 +172,6 @@ func (s *Server) checkHost(next http.Handler) http.Handler {
 	})
 }
 
-// safeHost reports whether host is an IP address or a localhost name. DNS
-// rebinding needs a domain name that an attacker controls, so a request for
-// one of these can't come from a rebound page.
 func safeHost(host string) bool {
 	if _, err := netip.ParseAddr(host); err == nil {
 		return true
@@ -271,15 +257,12 @@ func returnPath(r *http.Request, def string) string {
 	return def
 }
 
-// update runs a mutation and redirects to location on success.
 func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, location, refused string) {
 	if s.mutate(w, r, fn, refused) {
 		http.Redirect(w, r, location, http.StatusSeeOther) //nolint:gosec // callers pass fixed paths or ones with escaped IDs
 	}
 }
 
-// mutate calls fn with the ID in the request's path and reports success. On
-// failure it writes an error response, using refused for store.ErrNotAllowed.
 func (s *Server) mutate(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, refused string) bool {
 	err := fn(r.Context(), r.PathValue("id"))
 	switch {
@@ -306,8 +289,6 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "seen.html", videos)
 }
 
-// A card is a video in a grid. Action is "dismiss", "unseen" or empty.
-// Seen marks the thumbnail as seen in a grid that mixes seen and unseen videos.
 type card struct {
 	store.Video
 
@@ -364,15 +345,12 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 
 type channelsPage struct {
 	Channels []store.Channel
-	// Added is the channel in Channels that was just added, or nil.
-	Added *store.Channel
-	Error string
-	URL   string
-	Tier  store.Tier
+	Added    *store.Channel
+	Error    string
+	URL      string
+	Tier     store.Tier
 }
 
-// channels serves the Channels page. The added query parameter, which
-// addChannel redirects with, names a channel to point out as just added.
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
 	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed}, r.FormValue("added"))
 }
@@ -406,9 +384,6 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 	duplicate := func(c store.Channel) {
 		fail(http.StatusConflict, fmt.Sprintf("This channel is already added as %q.", c.Name))
 	}
-	// Checking first avoids a fetch, which may retry, for a channel that is
-	// already added. AddChannel checks again in case another request adds the
-	// channel during the fetch.
 	c, err := s.Store.Channel(r.Context(), id)
 	if err == nil {
 		duplicate(c)
@@ -461,8 +436,6 @@ func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
 	s.update(w, r, s.Store.RemoveChannel, "/channels", "")
 }
 
-// renderChannels renders the Channels page with the store's channels. If one
-// has the ID added, the page points it out as just added.
 func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage, added string) {
 	var err error
 
@@ -496,7 +469,6 @@ func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
-// ago describes how long before now t was, in the largest whole unit.
 func ago(t, now time.Time) string {
 	d := now.Sub(t)
 
@@ -517,8 +489,6 @@ func ago(t, now time.Time) string {
 	case d < 12*30*24*time.Hour:
 		n, unit = int(d/(30*24*time.Hour)), "month"
 	default:
-		// Twelve 30-day months are 5 days short of a year, so d can be under
-		// 365 days here.
 		n, unit = max(int(d/(365*24*time.Hour)), 1), "year"
 	}
 

@@ -94,7 +94,6 @@ func (r *Refresher) refresh(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		// ErrNotFound means the channel was removed during the fetch.
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			r.logger().Error("refresh: recording fetch", "channel", c.ID, "err", err)
 		}

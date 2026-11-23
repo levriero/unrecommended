@@ -22,21 +22,14 @@ import (
 )
 
 const (
-	// channelID is the ID of the channel whose feed is saved in
-	// testdata/uploads.xml, and channelURL is that channel's URL.
 	channelID   = "UC_BzFbxG2za3bp5NRRRXJSw"
 	channelURL  = "https://www.youtube.com/channel/" + channelID
 	channelName = "justforfunc: Programming in Go"
 
-	// newestVideo is the first entry in testdata/uploads.xml. backlogVideo is
-	// the fourth, the newest that adding the channel outside dev mode stores
-	// as seen.
 	newestVideo  = "1BL7yrV1BBQ"
 	backlogVideo = "d5Ay3q4u3oE"
 )
 
-// newVideos are the first three entries in testdata/uploads.xml, newest
-// first, which adding the channel outside dev mode stores as unseen.
 var newVideos = []string{newestVideo, "0c-1KJwSMCw", "7YPaozbYPDk"}
 
 func readTestdata(t *testing.T, name string) []byte {
@@ -50,9 +43,6 @@ func readTestdata(t *testing.T, name string) []byte {
 	return b
 }
 
-// newServer returns a web.Server whose feed client reads testdata/uploads.xml
-// for channelID and gets a 404 for every other channel, and whose resolver
-// knows only the handle @justforfunc, as captured in testdata/resolve.json.
 func newServer(t *testing.T, dev bool) *web.Server {
 	t.Helper()
 	uploads := readTestdata(t, "uploads.xml")
@@ -105,8 +95,6 @@ type response struct {
 	body     string
 }
 
-// do sends a request for target to srv's handler and returns the response. If
-// target is only a path, do sends the request to localhost.
 func do(t *testing.T, srv *web.Server, method, target string, form url.Values) response {
 	t.Helper()
 
@@ -362,8 +350,6 @@ func TestDismissOnlyOnSubscriptions(t *testing.T) {
 		t.Run(string(tt.tier), func(t *testing.T) {
 			srv := newServer(t, false)
 			addChannel(t, srv, channelURL, tt.tier)
-			// The captured feed's videos are older than the follow window, so
-			// a followed channel needs a recent one to show a card.
 			const id = "recent00001"
 
 			f := &feed.Feed{ChannelID: channelID, Videos: []feed.Video{
@@ -471,9 +457,6 @@ func TestSetTier(t *testing.T) {
 	if got := channelTier(t, srv, channelID); got != store.Followed {
 		t.Errorf("after moving the channel to Followed, its tier is %q", got)
 	}
-	// The captured feed's videos are older than the follow window, so they
-	// leave the home page when the channel becomes followed, and don't come
-	// back when it is subscribed again.
 	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
 		t.Errorf("GET / lists %s after its channel moved to Followed", newestVideo)
 	}
@@ -591,8 +574,6 @@ func TestChannelPage(t *testing.T) {
 		"/videos/" + recent + "/open",
 		"/videos/" + recent + "/dismiss",
 		`name="channel" value="` + channelID + `"`,
-		// The page lists videos that were in the feed when the channel was
-		// added, though they never reach the home page.
 		"/videos/" + backlogVideo + "/open",
 	} {
 		if !strings.Contains(resp.body, want) {

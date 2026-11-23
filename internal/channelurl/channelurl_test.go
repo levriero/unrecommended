@@ -13,12 +13,8 @@ import (
 	"github.com/levriero/unrecommended/internal/channelurl"
 )
 
-// bashbunni is the ID of the channel in testdata/channel.json, which is the
-// response for https://www.youtube.com/@bashbunni.
 const bashbunni = "UC9H0HzpKf5JlazkADWnW1Jw"
 
-// serve returns a resolver whose endpoint replies with the given status and
-// test data file, and a pointer to the url field of the last request body.
 func serve(t *testing.T, status int, name string) (*channelurl.Resolver, *atomic.Pointer[string]) {
 	t.Helper()
 

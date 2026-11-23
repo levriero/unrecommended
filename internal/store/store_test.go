@@ -633,7 +633,6 @@ func TestDismiss(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// A resubmitted form dismisses the video a second time.
 		time.Sleep(time.Minute)
 
 		if err := s.Dismiss(t.Context(), "v1"); err != nil {
@@ -663,7 +662,6 @@ func TestMarkUnseenOnlyUserSeen(t *testing.T) {
 	if err := s.MarkUnseen(t.Context(), "backlog"); !errors.Is(err, store.ErrNotAllowed) {
 		t.Errorf("MarkUnseen(backlog) error = %v, want ErrNotAllowed", err)
 	}
-	// A resubmitted form asks to mark v1 unseen when it already is.
 	if err := s.MarkUnseen(t.Context(), "v1"); err != nil {
 		t.Errorf("MarkUnseen(v1) of an unseen video error = %v, want nil", err)
 	}
@@ -709,7 +707,6 @@ func TestSetTier(t *testing.T) {
 		checkSubscriptions(t, s, "new")
 		checkRecentlySeen(t, s)
 
-		// Setting the same tier again must not mark the now-old video seen.
 		time.Sleep(store.FollowWindow)
 		setTier(t, s, chanA, store.Subscribed)
 		checkSubscriptions(t, s, "new")
@@ -736,7 +733,6 @@ func TestRemoveChannel(t *testing.T) {
 	if _, err := s.Channel(t.Context(), chanA); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Channel() of a removed channel error = %v, want ErrNotFound", err)
 	}
-	// Adding the channel back shows whether its old videos were deleted.
 	addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
 
 	if _, err := s.Video(t.Context(), "a1"); !errors.Is(err, store.ErrNotFound) {

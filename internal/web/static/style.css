@@ -304,7 +304,6 @@ button {
 	}
 
 	tr {
-		/* Keeps a row that a link jumps to clear of the top of the window. */
 		scroll-margin-block: 30vh;
 	}
 
@@ -402,8 +401,6 @@ button {
 	}
 }
 
-/* The width that makes a 16:9 player as tall as the viewport less the nav,
-   so that the whole player is in view. */
 .watch {
 	max-width: calc((100svh - 7rem) * 16 / 9);
 	margin: 1rem auto 0;

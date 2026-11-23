@@ -1,8 +1,7 @@
 // Package feed fetches and parses the Atom feed of a YouTube channel's
 // long-form uploads playlist.
 //
-// YouTube doesn't document these feeds. If a feed is missing any field the
-// app needs, Parse returns an error rather than part of the feed.
+// YouTube doesn't document these feeds.
 package feed
 
 import (
@@ -26,7 +25,6 @@ const (
 	defaultAttempts   = 3
 	defaultRetryDelay = 2 * time.Second
 
-	// A feed has at most 15 entries, so a real feed is far smaller than this.
 	maxFeedSize = 1 << 20
 )
 
