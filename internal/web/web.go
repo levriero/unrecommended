@@ -252,12 +252,7 @@ func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		c := card{Video: v, ReturnToChannel: true, Seen: !v.SeenAt.IsZero()}
-		if c.Seen && !v.SeenByStore {
-			c.Action = "unseen"
-		}
-
-		s.render(w, r, http.StatusOK, "card", c)
+		s.render(w, r, http.StatusOK, "card", channelCard(v, store.Subscribed))
 	default:
 		http.Redirect(w, r, returnPath(r, "/"), http.StatusSeeOther) //nolint:gosec // returnPath returns / or an escaped path under /channels/
 	}
@@ -321,6 +316,19 @@ type card struct {
 	ReturnToChannel bool
 }
 
+func channelCard(v store.Video, tier store.Tier) card {
+	c := card{Video: v, Seen: !v.SeenAt.IsZero(), ReturnToChannel: true}
+
+	switch {
+	case !c.Seen && tier == store.Subscribed:
+		c.Action = "dismiss"
+	case c.Seen && !v.SeenByStore:
+		c.Action = "unseen"
+	}
+
+	return c
+}
+
 func channelPath(id string) string {
 	return "/channels/" + url.PathEscape(id)
 }
@@ -343,21 +351,9 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var cards []card
-
+	cards := make([]card, 0, len(videos))
 	for _, v := range videos {
-		seen := !v.SeenAt.IsZero()
-
-		var action string
-
-		switch {
-		case !seen && c.Tier == store.Subscribed:
-			action = "dismiss"
-		case seen && !v.SeenByStore:
-			action = "unseen"
-		}
-
-		cards = append(cards, card{Video: v, Action: action, Seen: seen, ReturnToChannel: true})
+		cards = append(cards, channelCard(v, c.Tier))
 	}
 
 	s.render(w, r, http.StatusOK, "channel.html", struct {

@@ -619,6 +619,14 @@ func TestChannelPage(t *testing.T) {
 	if resp.status != http.StatusSeeOther || resp.location != path {
 		t.Fatalf("POST unseen from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
 	}
+
+	if err := srv.Store.SetTier(t.Context(), channelID, store.Followed); err != nil {
+		t.Fatal(err)
+	}
+
+	if resp := do(t, srv, http.MethodGet, path, nil); strings.Contains(resp.body, "/videos/"+recent+"/dismiss") {
+		t.Errorf("GET %s offers to dismiss %s from a followed channel\n%s", path, recent, resp.body)
+	}
 }
 
 func TestActionsReturnOnlyToChannelPages(t *testing.T) {
