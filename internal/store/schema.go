@@ -45,12 +45,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
+
 		if version > len(migrations) {
 			return fmt.Errorf("schema version %d is newer than this program supports (%d)", version, len(migrations))
 		}
+
 		if version == len(migrations) {
 			return nil
 		}
+
 		for i := version; i < len(migrations); i++ {
 			if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
 				return fmt.Errorf("migrate schema to version %d: %w", i+1, err)
@@ -58,6 +61,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 		// PRAGMA statements don't accept bound parameters.
 		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(migrations)))
+
 		return err
 	})
 }

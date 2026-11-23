@@ -41,11 +41,13 @@ type Refresher struct {
 func (r *Refresher) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
+
 	cleanups := time.NewTicker(cleanupInterval)
 	defer cleanups.Stop()
 
 	r.refresh(ctx)
 	r.cleanup(ctx)
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -68,21 +70,27 @@ func (r *Refresher) refresh(ctx context.Context) {
 		if ctx.Err() == nil {
 			r.logger().Error("refresh: listing channels", "err", err)
 		}
+
 		return
 	}
+
 	failed := 0
+
 	for _, c := range channels {
 		f, err := r.Feeds.Fetch(ctx, c.ID)
 		if ctx.Err() != nil {
 			return
 		}
+
 		if err == nil {
 			err = r.Store.RecordFetch(ctx, f)
 		} else {
 			failed++
+
 			r.logger().Warn("refresh: fetch failed", "channel", c.ID, "name", c.Name, "err", err)
 			err = r.Store.RecordFetchError(ctx, c.ID, err)
 		}
+
 		if ctx.Err() != nil {
 			return
 		}
@@ -91,6 +99,7 @@ func (r *Refresher) refresh(ctx context.Context) {
 			r.logger().Error("refresh: recording fetch", "channel", c.ID, "err", err)
 		}
 	}
+
 	r.logger().Info("refresh: done", "channels", len(channels), "failed", failed)
 }
 
@@ -100,7 +109,9 @@ func (r *Refresher) cleanup(ctx context.Context) {
 		if ctx.Err() == nil {
 			r.logger().Error("cleanup", "err", err)
 		}
+
 		return
 	}
+
 	r.logger().Info("cleanup: done", "deleted", n)
 }

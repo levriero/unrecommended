@@ -21,11 +21,14 @@ const bashbunni = "UC9H0HzpKf5JlazkADWnW1Jw"
 // test data file, and a pointer to the url field of the last request body.
 func serve(t *testing.T, status int, name string) (*channelurl.Resolver, *atomic.Pointer[string]) {
 	t.Helper()
+
 	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var gotURL atomic.Pointer[string]
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Context struct {
@@ -33,16 +36,19 @@ func serve(t *testing.T, status int, name string) (*channelurl.Resolver, *atomic
 			}
 			URL string
 		}
+
 		body, _ := io.ReadAll(r.Body)
 		if r.Method != http.MethodPost || json.Unmarshal(body, &req) != nil ||
 			req.Context.Client.ClientName == "" || req.Context.Client.ClientVersion == "" {
 			t.Errorf("request = %s %s, want POST with a JSON body naming the client", r.Method, body)
 		}
+
 		gotURL.Store(&req.URL)
 		w.WriteHeader(status)
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
+
 	return &channelurl.Resolver{Endpoint: srv.URL}, &gotURL
 }
 
@@ -60,10 +66,12 @@ func TestResolve(t *testing.T) {
 	}
 	for _, tt := range tests {
 		r, gotURL := serve(t, http.StatusOK, "channel.json")
+
 		id, err := r.Resolve(t.Context(), tt.in)
 		if err != nil || id != bashbunni {
 			t.Errorf("Resolve(%q) = %q, %v, want %q", tt.in, id, err, bashbunni)
 		}
+
 		if got := gotURL.Load(); got == nil || *got != tt.wantSent {
 			t.Errorf("Resolve(%q) asked YouTube to resolve %v, want %q", tt.in, got, tt.wantSent)
 		}
@@ -72,6 +80,7 @@ func TestResolve(t *testing.T) {
 
 func TestResolveChannelURLWithoutRequest(t *testing.T) {
 	r, gotURL := serve(t, http.StatusOK, "channel.json")
+
 	const id = "UC_BzFbxG2za3bp5NRRRXJSw"
 	for _, in := range []string{
 		"https://www.youtube.com/channel/" + id,
@@ -82,6 +91,7 @@ func TestResolveChannelURLWithoutRequest(t *testing.T) {
 			t.Errorf("Resolve(%q) = %q, %v, want %q", in, got, err, id)
 		}
 	}
+
 	if gotURL.Load() != nil {
 		t.Error("Resolve() sent a request for a /channel/ URL")
 	}
@@ -112,6 +122,7 @@ func TestResolveNotChannel(t *testing.T) {
 
 func TestResolveServerError(t *testing.T) {
 	r, _ := serve(t, http.StatusInternalServerError, "notfound.json")
+
 	_, err := r.Resolve(t.Context(), "https://www.youtube.com/@bashbunni")
 	if err == nil || errors.Is(err, channelurl.ErrNotChannel) {
 		t.Errorf("Resolve() error = %v, want an error other than ErrNotChannel", err)

@@ -117,6 +117,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {
 		return nil, errors.New("store: open: empty path")
 	}
+
 	if strings.Contains(path, "?") {
 		return nil, fmt.Errorf("store: open %s: path contains '?'", path)
 	}
@@ -124,14 +125,17 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// begins, so it waits for the busy timeout. A deferred transaction that
 	// reads and then writes can fail at once with SQLITE_BUSY.
 	dsn := path + "?_busy_timeout=5000&_foreign_keys=1&_journal_mode=WAL&_txlock=immediate"
+
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
+
 	if err := migrate(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
+
 	return &Store{db: db}, nil
 }
 
@@ -156,39 +160,49 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen 
 	if !tier.Valid() {
 		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
 	}
+
 	now := time.Now()
+
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		existing, err := channel(ctx, tx, f.ChannelID)
 		if err == nil {
 			return &DuplicateChannelError{Channel: existing}
 		}
+
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
+
 		_, err = tx.ExecContext(ctx,
 			"INSERT INTO channel (id, name, tier, last_success_at) VALUES (?, ?, ?, ?)",
 			f.ChannelID, f.ChannelName, tier, now.UnixMilli())
 		if err != nil {
 			return err
 		}
+
 		videos := slices.SortedStableFunc(slices.Values(f.Videos), func(a, b feed.Video) int {
 			return b.Published.Compare(a.Published)
 		})
 		unseen = min(max(unseen, 0), len(videos))
+
 		if tier == Followed {
 			cutoff := now.Add(-FollowWindow)
+
 			if i := slices.IndexFunc(videos[:unseen], func(v feed.Video) bool { return v.Published.Before(cutoff) }); i >= 0 {
 				unseen = i
 			}
 		}
+
 		if err := putVideos(ctx, tx, f.ChannelID, videos[:unseen], sql.Null[int64]{}); err != nil {
 			return err
 		}
+
 		return putVideos(ctx, tx, f.ChannelID, videos[unseen:], sql.Null[int64]{V: now.UnixMilli(), Valid: true})
 	})
 	if err != nil {
 		return Channel{}, fmt.Errorf("store: add channel %s: %w", f.ChannelID, err)
 	}
+
 	return Channel{ID: f.ChannelID, Name: f.ChannelName, Tier: tier, LastSuccess: fromMillis(now.UnixMilli())}, nil
 }
 
@@ -198,6 +212,7 @@ func (s *Store) Channel(ctx context.Context, id string) (Channel, error) {
 	if err != nil {
 		return Channel{}, fmt.Errorf("store: channel %s: %w", id, err)
 	}
+
 	return c, nil
 }
 
@@ -209,17 +224,22 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 		return nil, fmt.Errorf("store: channels: %w", err)
 	}
 	defer rows.Close()
+
 	var channels []Channel
+
 	for rows.Next() {
 		c, err := scanChannel(rows)
 		if err != nil {
 			return nil, fmt.Errorf("store: channels: %w", err)
 		}
+
 		channels = append(channels, c)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: channels: %w", err)
 	}
+
 	return channels, nil
 }
 
@@ -235,31 +255,39 @@ func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 	if !tier.Valid() {
 		return fmt.Errorf("store: set tier of %s: invalid tier %q", id, tier)
 	}
+
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var old Tier
+
 		err := tx.QueryRowContext(ctx, "SELECT tier FROM channel WHERE id = ?", id).Scan(&old)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
+
 		if err != nil || old == tier {
 			return err
 		}
+
 		if _, err := tx.ExecContext(ctx, "UPDATE channel SET tier = ? WHERE id = ?", tier, id); err != nil {
 			return err
 		}
+
 		if tier != Subscribed {
 			return nil
 		}
+
 		now := time.Now()
 		_, err = tx.ExecContext(ctx, `
 			UPDATE video SET seen_at = ?, seen_by = 'app'
 			WHERE channel_id = ? AND seen_at IS NULL AND published_at < ?`,
 			now.UnixMilli(), id, now.Add(-FollowWindow).UnixMilli())
+
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("store: set tier of %s: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -268,6 +296,7 @@ func (s *Store) RemoveChannel(ctx context.Context, id string) error {
 	if err := execOne(ctx, s.db, "DELETE FROM channel WHERE id = ?", id); err != nil {
 		return fmt.Errorf("store: remove channel %s: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -286,14 +315,17 @@ func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
 		if err != nil {
 			return err
 		}
+
 		if _, err := tx.ExecContext(ctx, "UPDATE video SET in_feed = 0 WHERE channel_id = ?", f.ChannelID); err != nil {
 			return err
 		}
+
 		return putVideos(ctx, tx, f.ChannelID, f.Videos, sql.Null[int64]{})
 	})
 	if err != nil {
 		return fmt.Errorf("store: record fetch of %s: %w", f.ChannelID, err)
 	}
+
 	return nil
 }
 
@@ -308,6 +340,7 @@ func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error)
 	if err != nil {
 		return fmt.Errorf("store: record fetch error for %s: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -317,9 +350,11 @@ func (s *Store) Video(ctx context.Context, id string) (Video, error) {
 	if err == nil && len(videos) == 0 {
 		err = ErrNotFound
 	}
+
 	if err != nil {
 		return Video{}, fmt.Errorf("store: video %s: %w", id, err)
 	}
+
 	return videos[0], nil
 }
 
@@ -332,6 +367,7 @@ func (s *Store) Subscriptions(ctx context.Context) ([]Video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: subscriptions: %w", err)
 	}
+
 	return videos, nil
 }
 
@@ -345,6 +381,7 @@ func (s *Store) Following(ctx context.Context) ([]Video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: following: %w", err)
 	}
+
 	return videos, nil
 }
 
@@ -357,6 +394,7 @@ func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: channel %s videos: %w", id, err)
 	}
+
 	return videos, nil
 }
 
@@ -368,6 +406,7 @@ func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: recently seen: %w", err)
 	}
+
 	return videos, nil
 }
 
@@ -382,12 +421,15 @@ func (s *Store) MarkSeen(ctx context.Context, id string) error {
 		if err != nil || seenBy.V == "app" {
 			return err
 		}
+
 		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = 'user' WHERE id = ?", time.Now().UnixMilli(), id)
+
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("store: mark %s seen: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -409,12 +451,15 @@ func (s *Store) Dismiss(ctx context.Context, id string) error {
 		case seenBy.Valid:
 			return nil
 		}
+
 		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = 'user' WHERE id = ?", time.Now().UnixMilli(), id)
+
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("store: dismiss %s: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -437,12 +482,15 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 		case !seenBy.Valid:
 			return nil
 		}
+
 		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id)
+
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("store: mark %s unseen: %w", id, err)
 	}
+
 	return nil
 }
 
@@ -453,12 +501,14 @@ func videoState(ctx context.Context, q querier, id string) (Tier, sql.Null[strin
 		tier   Tier
 		seenBy sql.Null[string]
 	)
+
 	err := q.QueryRowContext(ctx,
 		"SELECT c.tier, v.seen_by FROM video v JOIN channel c ON c.id = v.channel_id WHERE v.id = ?",
 		id).Scan(&tier, &seenBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
+
 	return tier, seenBy, err
 }
 
@@ -468,6 +518,7 @@ func videoState(ctx context.Context, q querier, id string) (Tier, sql.Null[strin
 // the number of videos it deleted.
 func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 	now := time.Now()
+
 	res, err := s.db.ExecContext(ctx, `
 		DELETE FROM video
 		WHERE in_feed = 0 AND (
@@ -478,10 +529,12 @@ func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("store: cleanup: %w", err)
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return 0, fmt.Errorf("store: cleanup: %w", err)
 	}
+
 	return n, nil
 }
 
@@ -496,9 +549,11 @@ func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 		return err
 	}
 	defer tx.Rollback()
+
 	if err := fn(tx); err != nil {
 		return err
 	}
+
 	return tx.Commit()
 }
 
@@ -509,13 +564,16 @@ func execOne(ctx context.Context, q querier, query string, args ...any) error {
 	if err != nil {
 		return err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
+
 	if n == 0 {
 		return ErrNotFound
 	}
+
 	return nil
 }
 
@@ -526,6 +584,7 @@ func channel(ctx context.Context, q querier, id string) (Channel, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Channel{}, ErrNotFound
 	}
+
 	return c, err
 }
 
@@ -539,11 +598,14 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince); err != nil {
 		return Channel{}, err
 	}
+
 	c.LastSuccess = fromMillis(lastSuccess)
+
 	c.LastError = lastError.V
 	if failingSince.Valid {
 		c.FailingSince = fromMillis(failingSince.V)
 	}
+
 	return c, nil
 }
 
@@ -553,6 +615,7 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 // others.
 func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.Video, seenAt sql.Null[int64]) error {
 	seenBy := sql.Null[string]{V: "app", Valid: seenAt.Valid}
+
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO video (id, channel_id, title, published_at, in_feed, seen_at, seen_by)
 		VALUES (?, ?, ?, ?, 1, ?, ?)
@@ -561,11 +624,13 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 		return err
 	}
 	defer stmt.Close()
+
 	for _, v := range videos {
 		if _, err := stmt.ExecContext(ctx, v.ID, channelID, v.Title, v.Published.UnixMilli(), seenAt, seenBy); err != nil {
 			return fmt.Errorf("video %s: %w", v.ID, err)
 		}
 	}
+
 	return nil
 }
 
@@ -580,7 +645,9 @@ func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video
 		return nil, err
 	}
 	defer rows.Close()
+
 	var videos []Video
+
 	for rows.Next() {
 		var (
 			v         Video
@@ -590,12 +657,15 @@ func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video
 		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &published, &seenAt, &v.SeenByStore); err != nil {
 			return nil, err
 		}
+
 		v.Published = fromMillis(published)
 		if seenAt.Valid {
 			v.SeenAt = fromMillis(seenAt.V)
 		}
+
 		videos = append(videos, v)
 	}
+
 	return videos, rows.Err()
 }
 

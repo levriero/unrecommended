@@ -21,10 +21,12 @@ const channelID = "UC_BzFbxG2za3bp5NRRRXJSw"
 
 func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
+
 	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return b
 }
 
@@ -37,12 +39,15 @@ func TestParse(t *testing.T) {
 	if f.ChannelID != channelID {
 		t.Errorf("ChannelID = %q, want %q", f.ChannelID, channelID)
 	}
+
 	if want := "justforfunc: Programming in Go"; f.ChannelName != want {
 		t.Errorf("ChannelName = %q, want %q", f.ChannelName, want)
 	}
+
 	if len(f.Videos) != 15 {
 		t.Fatalf("got %d videos, want 15", len(f.Videos))
 	}
+
 	for i, want := range map[int]feed.Video{
 		0: {
 			ID:        "1BL7yrV1BBQ",
@@ -69,10 +74,12 @@ func TestParseNoEntries(t *testing.T) {
  <title>Videos</title>
  <author><name>justforfunc: Programming in Go</name></author>
 </feed>`
+
 	f, err := feed.Parse(strings.NewReader(doc))
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
+
 	if len(f.Videos) != 0 {
 		t.Errorf("got %d videos, want 0", len(f.Videos))
 	}
@@ -84,6 +91,7 @@ func TestParseRejectsInvalidFeeds(t *testing.T) {
 		ch   = `<yt:channelId>UC_BzFbxG2za3bp5NRRRXJSw</yt:channelId>`
 		auth = `<author><name>justforfunc</name></author>`
 	)
+
 	tests := []struct {
 		name string
 		doc  string
@@ -115,17 +123,21 @@ func TestParseRejectsInvalidFeeds(t *testing.T) {
 
 func serve(t *testing.T, h http.HandlerFunc) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
+
 	var n atomic.Int32
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.Add(1)
 		h(w, r)
 	}))
 	t.Cleanup(srv.Close)
+
 	return srv, &n
 }
 
 func serveFile(t *testing.T, status int, name string) http.HandlerFunc {
 	b := readTestdata(t, name)
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		w.Write(b)
@@ -134,6 +146,7 @@ func serveFile(t *testing.T, status int, name string) http.HandlerFunc {
 
 func TestFetch(t *testing.T) {
 	var gotQuery string
+
 	uploads := serveFile(t, http.StatusOK, "uploads.xml")
 	srv, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.RawQuery
@@ -145,9 +158,11 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Fetch() error = %v", err)
 	}
+
 	if want := "playlist_id=UULF_BzFbxG2za3bp5NRRRXJSw"; gotQuery != want {
 		t.Errorf("request query = %q, want %q", gotQuery, want)
 	}
+
 	if f.ChannelName != "justforfunc: Programming in Go" || len(f.Videos) != 15 {
 		t.Errorf("Fetch() = %q with %d videos, want the captured feed", f.ChannelName, len(f.Videos))
 	}
@@ -170,6 +185,7 @@ func TestFetchRejectsInvalidChannelID(t *testing.T) {
 			t.Errorf("Fetch(%q) succeeded, want error", id)
 		}
 	}
+
 	if got := n.Load(); got != 0 {
 		t.Errorf("server received %d requests, want 0", got)
 	}
@@ -184,6 +200,7 @@ func TestFetchRejectsFeedForOtherChannelWithoutRetrying(t *testing.T) {
 		if _, err := c.Fetch(t.Context(), "UCxxxxxxxxxxxxxxxxxxxxxx"); err == nil {
 			t.Error("Fetch() succeeded for a feed that names another channel, want error")
 		}
+
 		if got := n.Load(); got != 1 {
 			t.Errorf("server received %d requests, want 1", got)
 		}
@@ -217,7 +234,9 @@ func bubbleClient() *http.Client {
 func TestFetchRetriesIntermittentFailures(t *testing.T) {
 	notFound := serveFile(t, http.StatusNotFound, "notfound.html")
 	uploads := serveFile(t, http.StatusOK, "uploads.xml")
+
 	var calls atomic.Int32
+
 	srv, n := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		switch calls.Add(1) {
 		case 1:
@@ -237,12 +256,15 @@ func TestFetchRetriesIntermittentFailures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Fetch() error = %v", err)
 		}
+
 		if len(f.Videos) != 15 {
 			t.Errorf("got %d videos, want 15", len(f.Videos))
 		}
+
 		if got := n.Load(); got != 3 {
 			t.Errorf("server received %d requests, want 3", got)
 		}
+
 		if got, want := time.Since(start), 10*time.Second; got != want {
 			t.Errorf("Fetch() took %v, want %v", got, want)
 		}
@@ -260,12 +282,15 @@ func TestFetchGivesUpAfterAttempts(t *testing.T) {
 		if err == nil {
 			t.Fatal("Fetch() succeeded, want error")
 		}
+
 		if !strings.Contains(err.Error(), "404") {
 			t.Errorf("Fetch() error = %q, want it to mention the 404 status", err)
 		}
+
 		if got := n.Load(); got != 4 {
 			t.Errorf("server received %d requests, want 4", got)
 		}
+
 		if got, want := time.Since(start), 3*time.Second; got != want {
 			t.Errorf("Fetch() took %v, want %v", got, want)
 		}
@@ -274,12 +299,15 @@ func TestFetchGivesUpAfterAttempts(t *testing.T) {
 
 func TestFetchRetriesUnparsableResponse(t *testing.T) {
 	uploads := readTestdata(t, "uploads.xml")
+
 	var calls atomic.Int32
+
 	srv, n := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			w.Write(uploads[:5000])
 			return
 		}
+
 		w.Write(uploads)
 	})
 
@@ -288,6 +316,7 @@ func TestFetchRetriesUnparsableResponse(t *testing.T) {
 		if _, err := c.Fetch(t.Context(), channelID); err != nil {
 			t.Fatalf("Fetch() error = %v", err)
 		}
+
 		if got := n.Load(); got != 2 {
 			t.Errorf("server received %d requests, want 2", got)
 		}
@@ -299,17 +328,21 @@ func TestFetchStopsWhenContextDone(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		c := &feed.Client{HTTPClient: bubbleClient(), Endpoint: srv.URL, Attempts: 5, RetryDelay: 10 * time.Second}
+
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
+
 		start := time.Now()
 
 		_, err := c.Fetch(ctx, channelID)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Fetch() error = %v, want %v", err, context.DeadlineExceeded)
 		}
+
 		if got := n.Load(); got != 2 {
 			t.Errorf("server received %d requests, want 2", got)
 		}
+
 		if got, want := time.Since(start), 15*time.Second; got != want {
 			t.Errorf("Fetch() took %v, want %v", got, want)
 		}

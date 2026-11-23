@@ -49,13 +49,16 @@ import (
 func main() {
 	dev := flag.Bool("dev", false, "run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
 	healthcheck := flag.Bool("healthcheck", false, "check that the running instance answers its home page, and exit")
+
 	flag.Parse()
+
 	var err error
 	if *healthcheck {
 		err = checkHealth(*dev)
 	} else {
 		err = run(*dev)
 	}
+
 	if err != nil {
 		slog.Error("exiting", "err", err)
 		os.Exit(1)
@@ -67,15 +70,20 @@ func checkHealth(dev bool) error {
 	if dev {
 		url = "http://127.0.0.1:8081/"
 	}
+
 	client := &http.Client{Timeout: 5 * time.Second}
+
 	resp, err := client.Get(url)
 	if err != nil {
 		return err
 	}
+
 	resp.Body.Close()
+
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("health check: %s", resp.Status)
 	}
+
 	return nil
 }
 
@@ -87,13 +95,17 @@ func run(dev bool) error {
 	if dev {
 		addr, dbPath = ":8081", "unrecommended-dev.db"
 	}
+
 	st, err := store.Open(ctx, dbPath)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+
 	feeds := &feed.Client{}
+
 	var allowedHosts []string
+
 	for h := range strings.SplitSeq(os.Getenv("UNRECOMMENDED_ALLOWED_HOSTS"), ",") {
 		if h = strings.TrimSpace(h); h != "" {
 			allowedHosts = append(allowedHosts, h)
@@ -107,6 +119,7 @@ func run(dev bool) error {
 
 	var wg sync.WaitGroup
 	defer wg.Wait()
+
 	wg.Go(func() { (&refresh.Refresher{Store: st, Feeds: feeds}).Run(ctx) })
 
 	srv := &http.Server{
@@ -119,20 +132,24 @@ func run(dev bool) error {
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
 	wg.Go(func() {
 		<-ctx.Done()
 		// Adding a channel waits for Fetch, which retries a failing feed, so
 		// give requests in progress up to a minute to finish.
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
+
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutting down HTTP server", "err", err)
 		}
 	})
 	slog.Info("listening", "addr", ln.Addr().String(), "db", dbPath, "allowed_hosts", allowedHosts, "dev", dev)
+
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		stop()
 		return err
 	}
+
 	return nil
 }

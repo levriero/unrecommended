@@ -69,12 +69,15 @@ func Parse(r io.Reader) (*Feed, error) {
 	if err := xml.NewDecoder(r).Decode(&af); err != nil {
 		return nil, fmt.Errorf("feed: parse: %w", err)
 	}
+
 	if af.ChannelID == "" {
 		return nil, errors.New("feed: parse: no channel ID")
 	}
+
 	if af.Author == "" {
 		return nil, errors.New("feed: parse: no author name")
 	}
+
 	f := &Feed{
 		ChannelID:   af.ChannelID,
 		ChannelName: af.Author,
@@ -84,19 +87,23 @@ func Parse(r io.Reader) (*Feed, error) {
 		if e.VideoID == "" {
 			return nil, fmt.Errorf("feed: parse: entry %d has no video ID", i)
 		}
+
 		if e.Title == "" {
 			return nil, fmt.Errorf("feed: parse: video %s has no title", e.VideoID)
 		}
+
 		published, err := time.Parse(time.RFC3339, e.Published)
 		if err != nil {
 			return nil, fmt.Errorf("feed: parse: video %s: publish time: %w", e.VideoID, err)
 		}
+
 		f.Videos = append(f.Videos, Video{
 			ID:        e.VideoID,
 			Title:     e.Title,
 			Published: published.UTC(),
 		})
 	}
+
 	return f, nil
 }
 
@@ -133,6 +140,7 @@ func (c *Client) Fetch(ctx context.Context, channelID string) (*Feed, error) {
 	if !ValidChannelID(channelID) {
 		return nil, fmt.Errorf("feed: invalid channel ID %q", channelID)
 	}
+
 	u, err := url.Parse(cmp.Or(c.Endpoint, DefaultEndpoint))
 	if err != nil {
 		return nil, fmt.Errorf("feed: endpoint: %w", err)
@@ -146,24 +154,30 @@ func (c *Client) Fetch(ctx context.Context, channelID string) (*Feed, error) {
 
 	attempts := max(cmp.Or(c.Attempts, defaultAttempts), 1)
 	delay := cmp.Or(c.RetryDelay, defaultRetryDelay)
+
 	for attempt := 1; ; attempt++ {
 		var f *Feed
+
 		f, err = c.fetchOnce(ctx, feedURL)
 		if err == nil && f.ChannelID != channelID {
 			return nil, fmt.Errorf("feed: fetch %s: feed lists channel %s", channelID, f.ChannelID)
 		}
+
 		if err == nil {
 			return f, nil
 		}
+
 		if attempt == attempts {
 			break
 		}
+
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("feed: fetch %s: %w (attempt %d: %v)", channelID, ctx.Err(), attempt, err)
 		case <-time.After(delay):
 		}
 	}
+
 	return nil, fmt.Errorf("feed: fetch %s: gave up after %d attempts: %w", channelID, attempts, err)
 }
 
@@ -172,21 +186,26 @@ func (c *Client) fetchOnce(ctx context.Context, feedURL string) (*Feed, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	resp, err := cmp.Or(c.HTTPClient, defaultHTTPClient).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", feedURL, resp.Status)
 	}
+
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedSize+1))
 	if err != nil {
 		return nil, err
 	}
+
 	if len(body) > maxFeedSize {
 		return nil, fmt.Errorf("GET %s: response larger than %d bytes", feedURL, maxFeedSize)
 	}
+
 	return Parse(bytes.NewReader(body))
 }
 
@@ -198,6 +217,7 @@ func ValidChannelID(id string) bool {
 	if !ok || len(rest) != 22 {
 		return false
 	}
+
 	for _, r := range rest {
 		switch {
 		case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9', r == '-', r == '_':
@@ -205,5 +225,6 @@ func ValidChannelID(id string) bool {
 			return false
 		}
 	}
+
 	return true
 }
