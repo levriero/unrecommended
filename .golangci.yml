@@ -11,6 +11,7 @@ linters:
     - exhaustive
     - forcetypeassert
     - gocritic
+    - gosec
     - govet
     - ineffassign
     - misspell
@@ -26,6 +27,11 @@ linters:
     - thelper
     - unused
     - usestdlibvars
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
   settings:
     depguard:
       rules:
@@ -87,6 +93,9 @@ linters:
         - (*database/sql.Stmt).Close
         - (*database/sql.Tx).Rollback
         - (net/http.ResponseWriter).Write
+    gosec:
+      excludes:
+        - G104
     nolintlint:
       require-explanation: true
       require-specific: true

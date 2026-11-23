@@ -259,7 +259,7 @@ func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
 
 		s.render(w, r, http.StatusOK, "card", c)
 	default:
-		http.Redirect(w, r, returnPath(r, "/"), http.StatusSeeOther)
+		http.Redirect(w, r, returnPath(r, "/"), http.StatusSeeOther) //nolint:gosec // returnPath returns / or an escaped path under /channels/
 	}
 }
 
@@ -279,7 +279,7 @@ func returnPath(r *http.Request, def string) string {
 // update runs a mutation and redirects to location on success.
 func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, location, refused string) {
 	if s.mutate(w, r, fn, refused) {
-		http.Redirect(w, r, location, http.StatusSeeOther)
+		http.Redirect(w, r, location, http.StatusSeeOther) //nolint:gosec // callers pass fixed paths or ones with escaped IDs
 	}
 }
 

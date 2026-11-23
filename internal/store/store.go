@@ -636,6 +636,7 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 // videos returns the videos selected by clause, which follows a FROM clause
 // that names the video table v and its channel c.
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
+	//nolint:gosec // every caller passes literal SQL and puts values in args
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at, v.seen_by IS 'app'
 		FROM video v JOIN channel c ON c.id = v.channel_id
