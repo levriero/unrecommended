@@ -31,7 +31,8 @@ type browser struct {
 }
 
 // newBrowser starts srv on a test server and opens a tab in headless Chrome
-// for it. It skips the test with -short or if Chrome isn't installed.
+// for it. It skips the test with -short, or if Chrome isn't installed and
+// REQUIRE_CHROME is unset.
 func newBrowser(t *testing.T, srv *web.Server) *browser {
 	t.Helper()
 
@@ -56,7 +57,7 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 	// chromedp ties Chrome's process to the context of the first Run, so start
 	// Chrome here with ctx rather than in a step that has a timeout.
 	if err := chromedp.Do(ctx); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
+		if errors.Is(err, exec.ErrNotFound) && os.Getenv("REQUIRE_CHROME") == "" {
 			t.Skip("skipping browser test: Chrome isn't installed")
 		}
 
