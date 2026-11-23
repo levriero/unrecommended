@@ -119,7 +119,7 @@ func do(t *testing.T, srv *web.Server, method, target string, form url.Values) r
 		body = strings.NewReader(form.Encode())
 	}
 
-	req := httptest.NewRequest(method, target, body)
+	req := httptest.NewRequestWithContext(t.Context(), method, target, body)
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -323,7 +323,7 @@ func TestDismissEnhancedResponse(t *testing.T) {
 			srv := newServer(t, false)
 			addChannel(t, srv, channelURL, store.Subscribed)
 
-			req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/dismiss", nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/dismiss", nil)
 			req.Header.Set("X-Unrecommended-Response", tc.mode)
 			req.Header.Set("Sec-Fetch-Site", tc.site)
 
@@ -704,7 +704,7 @@ func TestStylesheet(t *testing.T) {
 	get := func(target string, header http.Header) *httptest.ResponseRecorder {
 		t.Helper()
 
-		req := httptest.NewRequest(http.MethodGet, "http://localhost:8080"+target, nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost:8080"+target, nil)
 		maps.Copy(req.Header, header)
 
 		rec := httptest.NewRecorder()

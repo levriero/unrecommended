@@ -17,6 +17,7 @@ linters:
     - modernize
     - nilerr
     - nilnesserr
+    - noctx
     - nolintlint
     - revive
     - rowserrcheck

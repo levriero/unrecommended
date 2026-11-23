@@ -168,7 +168,7 @@ func TestOpenRejectsNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := db.Exec("PRAGMA user_version = 1000"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "PRAGMA user_version = 1000"); err != nil {
 		t.Fatal(err)
 	}
 
