@@ -55,7 +55,12 @@ func main() {
 
 	var err error
 	if *healthcheck {
-		err = checkHealth(*dev)
+		url := "http://127.0.0.1:8080/"
+		if *dev {
+			url = "http://127.0.0.1:8081/"
+		}
+
+		err = checkHealth(url)
 	} else {
 		err = run(*dev)
 	}
@@ -66,12 +71,7 @@ func main() {
 	}
 }
 
-func checkHealth(dev bool) error {
-	url := "http://127.0.0.1:8080/"
-	if dev {
-		url = "http://127.0.0.1:8081/"
-	}
-
+func checkHealth(url string) error {
 	client := &http.Client{Timeout: 5 * time.Second}
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
