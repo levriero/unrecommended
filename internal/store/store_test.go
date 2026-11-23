@@ -3,8 +3,12 @@ package store_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -183,6 +187,125 @@ func TestOpenRejectsNewerSchema(t *testing.T) {
 
 		t.Error("Open() of a database with a newer schema succeeded, want error")
 	}
+}
+
+func TestOpenUpgradesReleasedSchemas(t *testing.T) {
+	fresh := filepath.Join(t.TempDir(), "fresh.db")
+	openAndClose(t, fresh)
+	want, _ := describe(t, fresh)
+
+	fixtures, err := filepath.Glob(filepath.Join("testdata", "schema", "*.sql"))
+	if err != nil || len(fixtures) == 0 {
+		t.Fatalf("no schema fixtures: %v", err)
+	}
+
+	for _, fixture := range fixtures {
+		t.Run(filepath.Base(fixture), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test.db")
+
+			script, err := os.ReadFile(fixture)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := db.ExecContext(t.Context(), string(script)); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			_, before := describe(t, path)
+			openAndClose(t, path)
+			got, after := describe(t, path)
+
+			if !slices.Equal(got, want) {
+				t.Errorf("upgraded schema =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+
+			if !maps.Equal(after, before) {
+				t.Errorf("row counts after upgrade = %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+func openAndClose(t *testing.T, path string) {
+	t.Helper()
+
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+}
+
+func describe(t *testing.T, path string) (schema []string, rows map[string]int) {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	var version int
+	if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+
+	schema = []string{fmt.Sprintf("user_version %d", version)}
+
+	objects, err := db.QueryContext(t.Context(),
+		"SELECT type, name, coalesce(sql, '') FROM sqlite_schema ORDER BY type, name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer objects.Close()
+
+	var tables []string
+
+	for objects.Next() {
+		var typ, name, text string
+		if err := objects.Scan(&typ, &name, &text); err != nil {
+			t.Fatal(err)
+		}
+
+		schema = append(schema, typ+" "+name+": "+strings.Join(strings.Fields(text), " "))
+		if typ == "table" {
+			tables = append(tables, name)
+		}
+	}
+
+	if err := objects.Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	rows = make(map[string]int, len(tables))
+	for _, table := range tables {
+		var n int
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM "`+table+`"`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+
+		rows[table] = n
+	}
+
+	return schema, rows
 }
 
 func TestOpenRejectsPath(t *testing.T) {
