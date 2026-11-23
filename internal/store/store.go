@@ -26,6 +26,9 @@ const (
 	FollowWindow = 15 * 24 * time.Hour
 
 	seenRetention = 48 * time.Hour
+
+	seenByUser = "user"
+	seenByApp  = "app"
 )
 
 // ErrNotFound is the error that Store methods wrap when the channel or video
@@ -277,9 +280,9 @@ func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 
 		now := time.Now()
 		_, err = tx.ExecContext(ctx, `
-			UPDATE video SET seen_at = ?, seen_by = 'app'
+			UPDATE video SET seen_at = ?, seen_by = ?
 			WHERE channel_id = ? AND seen_at IS NULL AND published_at < ?`,
-			now.UnixMilli(), id, now.Add(-FollowWindow).UnixMilli())
+			now.UnixMilli(), seenByApp, id, now.Add(-FollowWindow).UnixMilli())
 
 		return err
 	})
@@ -361,8 +364,9 @@ func (s *Store) Video(ctx context.Context, id string) (Video, error) {
 // first.
 func (s *Store) Subscriptions(ctx context.Context) ([]Video, error) {
 	videos, err := s.videos(ctx, `
-		WHERE c.tier = 'subscribed' AND v.seen_at IS NULL
-		ORDER BY v.published_at DESC, v.id`)
+		WHERE c.tier = ? AND v.seen_at IS NULL
+		ORDER BY v.published_at DESC, v.id`,
+		Subscribed)
 	if err != nil {
 		return nil, fmt.Errorf("store: subscriptions: %w", err)
 	}
@@ -374,9 +378,9 @@ func (s *Store) Subscriptions(ctx context.Context) ([]Video, error) {
 // published within FollowWindow, newest first.
 func (s *Store) Following(ctx context.Context) ([]Video, error) {
 	videos, err := s.videos(ctx, `
-		WHERE c.tier = 'followed' AND v.seen_at IS NULL AND v.published_at >= ?
+		WHERE c.tier = ? AND v.seen_at IS NULL AND v.published_at >= ?
 		ORDER BY v.published_at DESC, v.id`,
-		time.Now().Add(-FollowWindow).UnixMilli())
+		Followed, time.Now().Add(-FollowWindow).UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("store: following: %w", err)
 	}
@@ -401,7 +405,7 @@ func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
 // recently seen first. Videos that the store marked seen itself, in AddChannel or SetTier,
 // aren't listed.
 func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
-	videos, err := s.videos(ctx, "WHERE v.seen_by = 'user' ORDER BY v.seen_at DESC, v.id")
+	videos, err := s.videos(ctx, "WHERE v.seen_by = ? ORDER BY v.seen_at DESC, v.id", seenByUser)
 	if err != nil {
 		return nil, fmt.Errorf("store: recently seen: %w", err)
 	}
@@ -417,11 +421,11 @@ func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
 func (s *Store) MarkSeen(ctx context.Context, id string) error {
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		_, seenBy, err := videoState(ctx, tx, id)
-		if err != nil || seenBy.V == "app" {
+		if err != nil || seenBy.V == seenByApp {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = 'user' WHERE id = ?", time.Now().UnixMilli(), id)
+		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?", time.Now().UnixMilli(), seenByUser, id)
 
 		return err
 	})
@@ -445,13 +449,13 @@ func (s *Store) Dismiss(ctx context.Context, id string) error {
 		switch {
 		case err != nil:
 			return err
-		case tier != Subscribed || seenBy.V == "app":
+		case tier != Subscribed || seenBy.V == seenByApp:
 			return ErrNotAllowed
 		case seenBy.Valid:
 			return nil
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = 'user' WHERE id = ?", time.Now().UnixMilli(), id)
+		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?", time.Now().UnixMilli(), seenByUser, id)
 
 		return err
 	})
@@ -476,7 +480,7 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 		switch {
 		case err != nil:
 			return err
-		case seenBy.V == "app":
+		case seenBy.V == seenByApp:
 			return ErrNotAllowed
 		case !seenBy.Valid:
 			return nil
@@ -522,9 +526,9 @@ func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 		DELETE FROM video
 		WHERE in_feed = 0 AND (
 			seen_at < ?
-			OR (published_at < ? AND channel_id IN (SELECT id FROM channel WHERE tier = 'followed'))
+			OR (published_at < ? AND channel_id IN (SELECT id FROM channel WHERE tier = ?))
 		)`,
-		now.Add(-seenRetention).UnixMilli(), now.Add(-FollowWindow).UnixMilli())
+		now.Add(-seenRetention).UnixMilli(), now.Add(-FollowWindow).UnixMilli(), Followed)
 	if err != nil {
 		return 0, fmt.Errorf("store: cleanup: %w", err)
 	}
@@ -613,7 +617,7 @@ func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 // it is valid and as unseen otherwise, and updates only the title of the
 // others.
 func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.Video, seenAt sql.Null[int64]) error {
-	seenBy := sql.Null[string]{V: "app", Valid: seenAt.Valid}
+	seenBy := sql.Null[string]{V: seenByApp, Valid: seenAt.Valid}
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO video (id, channel_id, title, published_at, in_feed, seen_at, seen_by)
@@ -638,9 +642,9 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
 	//nolint:gosec // every caller passes literal SQL and puts values in args
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at, v.seen_by IS 'app'
+		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at, v.seen_by IS ?
 		FROM video v JOIN channel c ON c.id = v.channel_id
-		`+clause, args...)
+		`+clause, append([]any{seenByApp}, args...)...)
 	if err != nil {
 		return nil, err
 	}
