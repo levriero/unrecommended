@@ -8,14 +8,7 @@ If you want to start from an empty database without touching the one you already
 
 ## Before sending a change
 
-```sh
-gofmt -l .
-go vet ./...
-go fix -diff ./...
-go test -race ./...
-```
-
-The tests use mocked responses captured from YouTube. The browser tests are skipped if you don't have Chrome or you run with `-short`.
+Run `just check`. The tests use mocked responses captured from YouTube. The browser tests are skipped if you don't have Chrome or you run with `-short`.
 
 ## A few things worth knowing
 
