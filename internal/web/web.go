@@ -323,6 +323,7 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 // Back is the channel page to return to, or empty to use the action's default.
 type card struct {
 	store.Video
+
 	Action string
 	Seen   bool
 	Back   string
@@ -499,7 +500,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	b.WriteTo(w)
+	w.Write(b.Bytes())
 }
 
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
@@ -510,7 +511,11 @@ func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 // ago describes how long before now t was, in the largest whole unit.
 func ago(t, now time.Time) string {
 	d := now.Sub(t)
-	n, unit := 0, ""
+
+	var (
+		n    int
+		unit string
+	)
 
 	switch {
 	case d < time.Minute:

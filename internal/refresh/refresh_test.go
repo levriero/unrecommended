@@ -91,7 +91,11 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	uploads, err := os.ReadFile("testdata/uploads.xml")
 	if err != nil {

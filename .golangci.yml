@@ -1,6 +1,93 @@
 version: "2"
 
 linters:
-  default: standard
-  disable:
+  default: none
+  enable:
+    - bodyclose
+    - depguard
+    - durationcheck
     - errcheck
+    - errorlint
+    - exhaustive
+    - forcetypeassert
+    - gocritic
+    - govet
+    - ineffassign
+    - misspell
+    - modernize
+    - nilerr
+    - nilnesserr
+    - nolintlint
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - thelper
+    - unused
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        feed:
+          files: ["**/internal/feed/*.go"]
+          deny:
+            - pkg: github.com/levriero/unrecommended/internal/channelurl
+              desc: feed imports no other internal package
+            - pkg: github.com/levriero/unrecommended/internal/store
+              desc: feed imports no other internal package
+            - pkg: github.com/levriero/unrecommended/internal/refresh
+              desc: feed imports no other internal package
+            - pkg: github.com/levriero/unrecommended/internal/web
+              desc: feed imports no other internal package
+        channelurl:
+          files: ["**/internal/channelurl/*.go"]
+          deny:
+            - pkg: github.com/levriero/unrecommended/internal/store
+              desc: channelurl imports only feed
+            - pkg: github.com/levriero/unrecommended/internal/refresh
+              desc: channelurl imports only feed
+            - pkg: github.com/levriero/unrecommended/internal/web
+              desc: channelurl imports only feed
+        store:
+          files: ["**/internal/store/*.go"]
+          deny:
+            - pkg: github.com/levriero/unrecommended/internal/channelurl
+              desc: store imports only feed
+            - pkg: github.com/levriero/unrecommended/internal/refresh
+              desc: store imports only feed
+            - pkg: github.com/levriero/unrecommended/internal/web
+              desc: store imports only feed
+        refresh:
+          files: ["**/internal/refresh/*.go"]
+          deny:
+            - pkg: github.com/levriero/unrecommended/internal/channelurl
+              desc: refresh imports only feed and store
+            - pkg: github.com/levriero/unrecommended/internal/web
+              desc: refresh imports only feed and store
+        web:
+          files: ["**/internal/web/*.go"]
+          deny:
+            - pkg: github.com/levriero/unrecommended/internal/refresh
+              desc: only cmd/unrecommended runs the refresher
+        sqlite:
+          files: ["**", "!**/internal/store/*.go"]
+          deny:
+            - pkg: modernc.org/sqlite
+              desc: only internal/store uses sqlite
+        chromedp:
+          files: ["$all", "!$test"]
+          deny:
+            - pkg: github.com/chromedp
+              desc: chromedp is for browser tests
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Stmt).Close
+        - (*database/sql.Tx).Rollback
+        - (net/http.ResponseWriter).Write
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    staticcheck:
+      checks: ["all"]

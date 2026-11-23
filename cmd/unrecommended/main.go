@@ -47,7 +47,8 @@ import (
 )
 
 func main() {
-	dev := flag.Bool("dev", false, "run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
+	dev := flag.Bool("dev", false,
+		"run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
 	healthcheck := flag.Bool("healthcheck", false, "check that the running instance answers its home page, and exit")
 
 	flag.Parse()
@@ -100,7 +101,11 @@ func run(dev bool) error {
 	if err != nil {
 		return err
 	}
-	defer st.Close()
+	defer func() {
+		if err := st.Close(); err != nil {
+			slog.Error("closing store", "err", err)
+		}
+	}()
 
 	feeds := &feed.Client{}
 
@@ -137,7 +142,7 @@ func run(dev bool) error {
 		<-ctx.Done()
 		// Adding a channel waits for Fetch, which retries a failing feed, so
 		// give requests in progress up to a minute to finish.
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 
 		if err := srv.Shutdown(shutdownCtx); err != nil {

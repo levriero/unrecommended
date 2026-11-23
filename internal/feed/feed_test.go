@@ -136,9 +136,11 @@ func serve(t *testing.T, h http.HandlerFunc) (*httptest.Server, *atomic.Int32) {
 }
 
 func serveFile(t *testing.T, status int, name string) http.HandlerFunc {
+	t.Helper()
+
 	b := readTestdata(t, name)
 
-	return func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		w.Write(b)
 	}
@@ -209,7 +211,7 @@ func TestFetchRejectsFeedForOtherChannelWithoutRetrying(t *testing.T) {
 
 func TestFetchRejectsOversizedFeed(t *testing.T) {
 	uploads := readTestdata(t, "uploads.xml")
-	srv, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		i := bytes.Index(uploads, []byte("<entry>"))
 		w.Write(uploads[:i])
 		w.Write([]byte("<!--" + strings.Repeat(" ", 1<<20) + "-->"))
@@ -302,7 +304,7 @@ func TestFetchRetriesUnparsableResponse(t *testing.T) {
 
 	var calls atomic.Int32
 
-	srv, n := serve(t, func(w http.ResponseWriter, r *http.Request) {
+	srv, n := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		if calls.Add(1) == 1 {
 			w.Write(uploads[:5000])
 			return

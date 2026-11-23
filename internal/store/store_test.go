@@ -47,7 +47,7 @@ func video(id string, age time.Duration) feed.Video {
 }
 
 func ids(videos []store.Video) []string {
-	out := []string{}
+	out := make([]string, 0, len(videos))
 	for _, v := range videos {
 		out = append(out, v.ID)
 	}
@@ -148,7 +148,12 @@ func TestOpenReopensExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Open() error = %v", err)
 	}
-	defer s.Close()
+
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	if _, err := s.Channel(t.Context(), chanA); err != nil {
 		t.Errorf("Channel() after reopening error = %v", err)
@@ -167,10 +172,15 @@ func TestOpenRejectsNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	if s, err := store.Open(t.Context(), path); err == nil {
-		s.Close()
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+
 		t.Error("Open() of a database with a newer schema succeeded, want error")
 	}
 }
@@ -181,7 +191,10 @@ func TestOpenRejectsPath(t *testing.T) {
 		"",
 	} {
 		if s, err := store.Open(t.Context(), path); err == nil {
-			s.Close()
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+
 			t.Errorf("Open(%q) succeeded, want error", path)
 		}
 	}
@@ -312,7 +325,7 @@ func TestChannels(t *testing.T) {
 		t.Fatalf("Channels() error = %v", err)
 	}
 
-	var names []string
+	names := make([]string, 0, len(got))
 	for _, c := range got {
 		names = append(names, c.Name)
 	}

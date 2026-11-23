@@ -85,7 +85,11 @@ func newServer(t *testing.T, dev bool) *web.Server {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	return &web.Server{
 		Store:    s,

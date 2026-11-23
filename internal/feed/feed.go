@@ -173,7 +173,7 @@ func (c *Client) Fetch(ctx context.Context, channelID string) (*Feed, error) {
 
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("feed: fetch %s: %w (attempt %d: %v)", channelID, ctx.Err(), attempt, err)
+			return nil, fmt.Errorf("feed: fetch %s: %w (attempt %d: %w)", channelID, ctx.Err(), attempt, err)
 		case <-time.After(delay):
 		}
 	}

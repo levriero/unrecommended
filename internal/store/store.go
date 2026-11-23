@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // registers the "sqlite" driver with database/sql
 
 	"github.com/levriero/unrecommended/internal/feed"
 )
@@ -132,8 +132,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 
 	if err := migrate(ctx, db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("store: open %s: %w", path, err)
+		return nil, fmt.Errorf("store: open %s: %w", path, errors.Join(err, db.Close()))
 	}
 
 	return &Store{db: db}, nil
@@ -588,7 +587,7 @@ func channel(ctx context.Context, q querier, id string) (Channel, error) {
 	return c, err
 }
 
-func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
+func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 	var (
 		c            Channel
 		lastSuccess  int64
