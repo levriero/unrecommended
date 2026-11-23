@@ -590,6 +590,7 @@ func TestChannelPage(t *testing.T) {
 		`href="` + channelURL + `"`,
 		"/videos/" + recent + "/open",
 		"/videos/" + recent + "/dismiss",
+		`name="channel" value="` + channelID + `"`,
 		// The page lists videos that were in the feed when the channel was
 		// added, though they never reach the home page.
 		"/videos/" + backlogVideo + "/open",
@@ -605,7 +606,7 @@ func TestChannelPage(t *testing.T) {
 		}
 	}
 
-	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/dismiss", url.Values{"back": {path}})
+	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/dismiss", url.Values{"channel": {channelID}})
 	if resp.status != http.StatusSeeOther || resp.location != path {
 		t.Fatalf("POST dismiss from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
 	}
@@ -614,25 +615,24 @@ func TestChannelPage(t *testing.T) {
 		t.Errorf("after Dismiss, GET %s doesn't offer to mark %s unseen\n%s", path, recent, resp.body)
 	}
 
-	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/unseen", url.Values{"back": {path}})
+	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/unseen", url.Values{"channel": {channelID}})
 	if resp.status != http.StatusSeeOther || resp.location != path {
 		t.Fatalf("POST unseen from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
 	}
 }
 
-func TestActionsIgnoreOffsiteBack(t *testing.T) {
-	for _, back := range []string{"https://evil.example/", "//evil.example/", `/\evil.example/`, "/\t/evil.example/", "/\t\\evil.example/", "channels"} {
+func TestActionsReturnOnlyToChannelPages(t *testing.T) {
+	for _, id := range []string{"https://evil.example/", "//evil.example/", `\evil.example/`, "\t/evil.example/", "../../evil.example"} {
 		srv := newServer(t, true)
 		addChannel(t, srv, channelURL, store.Subscribed)
 
-		resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/dismiss", url.Values{"back": {back}})
-		if resp.status != http.StatusSeeOther || resp.location != "/" {
-			t.Errorf("POST dismiss with back %q = %d to %q, want 303 to /", back, resp.status, resp.location)
-		}
+		for _, action := range []string{"dismiss", "unseen"} {
+			resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/"+action, url.Values{"channel": {id}})
 
-		resp = do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/unseen", url.Values{"back": {back}})
-		if resp.status != http.StatusSeeOther || resp.location != "/seen" {
-			t.Errorf("POST unseen with back %q = %d to %q, want 303 to /seen", back, resp.status, resp.location)
+			rest, ok := strings.CutPrefix(resp.location, "/channels/")
+			if resp.status != http.StatusSeeOther || !ok || strings.ContainsAny(rest, "/\\\t") {
+				t.Errorf("POST %s with channel %q = %d to %q, want 303 to a path under /channels/", action, id, resp.status, resp.location)
+			}
 		}
 	}
 }

@@ -252,35 +252,28 @@ func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		c := card{Video: v, Back: channelPath(v.ChannelID), Seen: !v.SeenAt.IsZero()}
+		c := card{Video: v, ReturnToChannel: true, Seen: !v.SeenAt.IsZero()}
 		if c.Seen && !v.SeenByStore {
 			c.Action = "unseen"
 		}
 
 		s.render(w, r, http.StatusOK, "card", c)
 	default:
-		http.Redirect(w, r, back(r, "/"), http.StatusSeeOther)
+		http.Redirect(w, r, returnPath(r, "/"), http.StatusSeeOther)
 	}
 }
 
 func (s *Server) unseen(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.MarkUnseen, back(r, "/seen"),
+	s.update(w, r, s.Store.MarkUnseen, returnPath(r, "/seen"),
 		"Only videos you opened or dismissed can be marked unseen.")
 }
 
-// back returns the path in the request's back form value, which a grid with a
-// Back path adds to its cards' actions, or def if the value is missing or
-// isn't a path on this server.
-func back(r *http.Request, def string) string {
-	p := r.FormValue("back")
-	// A browser reads a backslash as a slash and drops tabs and newlines, so
-	// "//host", "/\host" and "/\t/host" are all URLs on another host.
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") ||
-		strings.ContainsFunc(p, func(c rune) bool { return c == '\\' || c < ' ' || c == 0x7f }) {
-		return def
+func returnPath(r *http.Request, def string) string {
+	if id := r.FormValue("channel"); id != "" {
+		return channelPath(id)
 	}
 
-	return p
+	return def
 }
 
 // update runs a mutation and redirects to location on success.
@@ -320,13 +313,12 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 
 // A card is a video in a grid. Action is "dismiss", "unseen" or empty.
 // Seen marks the thumbnail as seen in a grid that mixes seen and unseen videos.
-// Back is the channel page to return to, or empty to use the action's default.
 type card struct {
 	store.Video
 
-	Action string
-	Seen   bool
-	Back   string
+	Action          string
+	Seen            bool
+	ReturnToChannel bool
 }
 
 func channelPath(id string) string {
@@ -365,7 +357,7 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 			action = "unseen"
 		}
 
-		cards = append(cards, card{Video: v, Action: action, Seen: seen, Back: channelPath(c.ID)})
+		cards = append(cards, card{Video: v, Action: action, Seen: seen, ReturnToChannel: true})
 	}
 
 	s.render(w, r, http.StatusOK, "channel.html", struct {

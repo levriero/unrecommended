@@ -50,13 +50,13 @@
 			<span class="published">· {{ago .Published}}</span>
 		</span>
 		{{if eq .Action "dismiss"}}
-			<form method="post" action="/videos/{{.ID}}/dismiss" data-dismiss="{{if .Back}}card{{else}}empty{{end}}">
-				{{template "back" .Back}}
+			<form method="post" action="/videos/{{.ID}}/dismiss" data-dismiss="{{if .ReturnToChannel}}card{{else}}empty{{end}}">
+				{{template "return-to-channel" .}}
 				<button aria-label="Mark {{.Title}} seen">Mark seen</button>
 			</form>
 		{{else if eq .Action "unseen"}}
 			<form method="post" action="/videos/{{.ID}}/unseen">
-				{{template "back" .Back}}
+				{{template "return-to-channel" .}}
 				<button data-video-unseen aria-label="Mark {{.Title}} unseen">Mark unseen</button>
 			</form>
 		{{end}}
@@ -69,8 +69,8 @@
 <script type="module" src="{{static "dismiss.js"}}"></script>
 {{end}}
 
-{{define "back" -}}
-{{with .}}
-	<input type="hidden" name="back" value="{{.}}">
+{{define "return-to-channel" -}}
+{{if .ReturnToChannel}}
+	<input type="hidden" name="channel" value="{{.ChannelID}}">
 {{end}}
 {{- end}}
