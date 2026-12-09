@@ -44,6 +44,10 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 		chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"),
 		chromedp.Flag("no-proxy-server", true),
 	)
+	if path := os.Getenv("CHROME_BIN"); path != "" {
+		opts = append(opts, chromedp.ExecPath(path))
+	}
+
 	allocCtx, cancel := chromedp.NewExecAllocator(t.Context(), opts...)
 	t.Cleanup(cancel)
 	ctx, cancel := chromedp.NewContext(allocCtx)

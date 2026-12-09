@@ -24,3 +24,5 @@ jobs:
           cache: false
 
       - run: just check
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
