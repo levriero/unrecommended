@@ -1,0 +1,4 @@
+[tools]
+go = "1.27.3"
+golangci-lint = "2.15.0"
+just = "1.59.0"
