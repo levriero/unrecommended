@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.2
+
+- Publish releases as `ghcr.io/levriero/unrecommended:<version>`.
+
 ## v0.1.1
 
 - Marking a video as seen updates its card in place instead of reloading the page. The button still works without JavaScript.
