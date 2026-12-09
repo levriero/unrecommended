@@ -2,6 +2,9 @@ services:
   unrecommended:
     build: .
     image: localhost/unrecommended
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     ports:
       - "8080:8080"
     volumes:
