@@ -24,9 +24,13 @@ go run ./cmd/unrecommended
 
 The app serves on port 8080 and keeps the SQLite database in `unrecommended.db`, in the directory you run the command from.
 
-## Using your own hostname
+## Configuration
 
-If you want to open the app at a name like `unrecommended.lan`, set `UNRECOMMENDED_ALLOWED_HOSTS` before starting it. Separate multiple names with commas. You don't need to set this for `localhost` or an IP address.
+| Setting | What it does |
+| --- | --- |
+| `UNRECOMMENDED_ALLOWED_HOSTS` | Comma-separated host names to answer, such as `unrecommended.lan`. The app always answers `localhost`, names ending in `.localhost` and IP addresses. |
+| `-dev` | Runs a development copy on port 8081 with `unrecommended-dev.db`. See [CONTRIBUTING.md](CONTRIBUTING.md). |
+| `-healthcheck` | Exits with status 1 unless the copy running on this machine answers its home page. |
 
 ## Working on it
 

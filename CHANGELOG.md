@@ -1,0 +1,16 @@
+# Changelog
+
+## v0.1.1
+
+- Marking a video as seen updates its card in place instead of reloading the page. The button still works without JavaScript.
+
+## v0.1.0
+
+First release.
+
+- Follow YouTube channels by URL or handle, without a Google account.
+- The home page lists new videos from the channels you follow, with no recommendations.
+- Put channels in tiers, dismiss videos, mark them unseen again, and find them on the Recently seen page.
+- Each channel has its own page.
+- Channels are checked for new videos when the app starts and every 30 minutes after that, and old videos are cleaned up.
+- Runs in Docker with the included Dockerfile and Compose file, with a health check.
