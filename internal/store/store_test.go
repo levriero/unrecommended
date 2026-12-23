@@ -666,6 +666,8 @@ func TestUnseenPages(t *testing.T) {
 		markSeen(t, s, "v1")
 		markSeen(t, s, "v4")
 
+		addChannel(t, s, newFeed(chanB, "B", video("backlog", 0)), store.Subscribed)
+
 		p := list(opened, 2)
 		checkVideos(t, "page 2 after seeing a video on page 1", p.Videos, "v3")
 
