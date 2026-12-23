@@ -614,6 +614,11 @@ h2 {
 	.who {
 		flex-wrap: wrap;
 
+		> div:nth-child(2) {
+			flex: 1;
+			min-width: 0;
+		}
+
 		.actions {
 			flex-basis: 100%;
 			margin: 0;
@@ -668,6 +673,10 @@ h2 {
 		}
 	}
 
+	.card:has(.title:focus-visible) .thumb {
+		outline-offset: -2px;
+	}
+
 	main > .hidden + .grid,
 	.watch {
 		margin-top: -1rem;
@@ -705,11 +714,6 @@ h2 {
 		.picture {
 			width: 3.5rem;
 			height: 3.5rem;
-		}
-
-		> div:nth-child(2) {
-			flex: 1;
-			min-width: 0;
 		}
 
 		.actions {
@@ -798,6 +802,18 @@ h2 {
 
 	.btn,
 	.pages .step {
+		height: 2.75rem;
+	}
+}
+
+@media (pointer: coarse) {
+	.bar nav a {
+		align-items: center;
+		height: 2.75rem;
+	}
+
+	.pages .numbers :is(a, span) {
+		min-width: 2.75rem;
 		height: 2.75rem;
 	}
 }
