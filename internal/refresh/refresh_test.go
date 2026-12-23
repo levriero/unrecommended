@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -235,6 +236,41 @@ func TestRunFetchesDetailsOnlyWhenNeeded(t *testing.T) {
 
 		if v.Length != 12*time.Minute+53*time.Second || v.ChannelPicture == "" {
 			t.Errorf("Video(%s) = %+v, want a length of 12m53s and a channel picture", newestVideo, v)
+		}
+	})
+}
+
+func TestRunFetchesEveryFeedBeforeDetails(t *testing.T) {
+	endpoint, counts := serveFeeds(t)
+
+	var pages, early atomic.Int32
+
+	details := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages.Add(1)
+
+		if counts.get(goodChannel) == 0 {
+			early.Add(1)
+		}
+
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(details.Close)
+
+	synctest.Test(t, func(t *testing.T) {
+		s, r := setup(t, endpoint)
+		r.Feeds.ChannelEndpoint = details.URL
+
+		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
+			t.Fatal(err)
+		}
+
+		stop := start(t, r)
+		defer stop()
+
+		synctest.Wait()
+
+		if pages.Load() != 2 || early.Load() != 0 {
+			t.Errorf("server received %d requests for channel pages, %d of them before the last feed, want 2 and 0", pages.Load(), early.Load())
 		}
 	})
 }
