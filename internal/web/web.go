@@ -204,14 +204,30 @@ func (s *Server) unseen(tier store.Tier) http.HandlerFunc {
 	}
 }
 
+func historyPlace(r *http.Request) store.Place {
+	at, before := r.FormValue("before"), true
+	if at == "" {
+		at, before = r.FormValue("after"), false
+	}
+
+	seenAt, id, _ := strings.Cut(at, ".")
+
+	ms, err := strconv.ParseInt(seenAt, 10, 64)
+	if err != nil {
+		return store.Place{}
+	}
+
+	return store.Place{SeenAt: time.UnixMilli(ms), ID: id, Before: before}
+}
+
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Store.History(r.Context(), pageNumber(r), pageSize)
+	p, err := s.Store.History(r.Context(), pageNumber(r), pageSize, historyPlace(r))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	l := newList(p, "/history", nil)
+	l := newHistoryList(p)
 	l.Empty = "Videos you watch or mark as seen appear here."
 	l.History = true
 
@@ -474,12 +490,15 @@ func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status i
 
 	var (
 		subscribed, followed []store.Channel
-		lastChecked          time.Time
+		checked              time.Time
+		failing              int
 	)
 
 	for _, c := range channels {
-		if c.LastSuccess.After(lastChecked) {
-			lastChecked = c.LastSuccess
+		if c.LastError != "" {
+			failing++
+		} else if checked.IsZero() || c.LastSuccess.Before(checked) {
+			checked = c.LastSuccess
 		}
 
 		if c.Tier == store.Followed {
@@ -495,9 +514,10 @@ func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status i
 		Path:    "/channels",
 		Notice:  n,
 		Content: channelsPage{
-			Form:        form,
-			Sections:    []section{{store.Subscribed, subscribed}, {store.Followed, followed}},
-			LastChecked: lastChecked,
+			Form:     form,
+			Sections: []section{{store.Subscribed, subscribed}, {store.Followed, followed}},
+			Checked:  checked,
+			Failing:  failing,
 		},
 	})
 }

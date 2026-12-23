@@ -3,7 +3,12 @@
 <header class="head">
 	<div>
 		<h1>Channels</h1>
-		{{if not .LastChecked.IsZero}}<p>Checked {{template "time" .LastChecked}}</p>{{end}}
+		{{if or .Failing (not .Checked.IsZero)}}
+			<p>
+				{{- if not .Checked.IsZero}}Checked {{template "time" .Checked}}{{if .Failing}} · {{end}}{{end}}
+				{{- if .Failing}}<span class="failing">{{.Failing}} not updating</span>{{end -}}
+			</p>
+		{{end}}
 	</div>
 	{{if not .Form.Error}}
 		<button class="btn" type="button" popovertarget="add">{{template "icon-add"}}Add channel</button>

@@ -400,6 +400,76 @@ func TestReturnsOnlyToThisSite(t *testing.T) {
 	}
 }
 
+func TestHistoryPages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &web.Server{Store: openStore(t)}
+		ids := addVideos(t, srv, "UCpages0000000000000001", "Pages", store.Followed, 73)
+		unwatched, seen := ids[0], ids[1:]
+
+		for _, id := range slices.Backward(seen) {
+			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+
+			time.Sleep(time.Minute)
+		}
+
+		open := func(path, position string, want []string) string {
+			t.Helper()
+
+			body := do(t, srv, http.MethodGet, path, nil).body
+			if got := listed(body); !slices.Equal(got, want) {
+				t.Errorf("GET %s lists %q, want %q", path, got, want)
+			}
+
+			if !strings.Contains(body, position) {
+				t.Errorf("GET %s doesn't say %q", path, position)
+			}
+
+			return body
+		}
+		link := func(body, label string) string {
+			t.Helper()
+
+			m := regexp.MustCompile(`href="([^"]+)" aria-label="` + label + `"`).FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("History has no link to %s\n%s", label, body)
+			}
+
+			return html.UnescapeString(m[1])
+		}
+		markUnseen := func(ids []string) {
+			t.Helper()
+
+			for _, id := range ids {
+				if err := srv.Store.MarkUnseen(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		first := open("/history", "Page 1 of 3", seen[:24])
+		last := open(link(first, "Page 3"), "Page 3 of 3", seen[48:])
+
+		markUnseen(seen[48:53])
+
+		if err := srv.Store.MarkSeen(t.Context(), unwatched); err != nil {
+			t.Fatal(err)
+		}
+
+		open(link(last, "Previous page"), "Page 2 of 3", seen[24:48])
+		open(link(last, "Page 2"), "Page 2 of 3", seen[24:48])
+
+		markUnseen(seen[:5])
+		open(link(first, "Next page"), "Page 2 of 3", seen[24:48])
+		open(link(first, "Page 2"), "Page 2 of 3", seen[24:48])
+
+		if resp := do(t, srv, http.MethodGet, "/history?p=9223372036854775000&after=1.x", nil); resp.status != http.StatusOK {
+			t.Errorf("GET /history with a huge page number = %d, want 200", resp.status)
+		}
+	})
+}
+
 func TestPages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		srv := &web.Server{Store: openStore(t)}
@@ -647,6 +717,40 @@ func TestChannelsPage(t *testing.T) {
 			t.Errorf("%s on Channels lists %q, a channel of the other tier", tt.section, tt.other)
 		}
 	}
+}
+
+func TestChannelsPageSaysWhenChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &web.Server{Store: openStore(t)}
+
+		check := func(when, want string) {
+			t.Helper()
+
+			body := do(t, srv, http.MethodGet, "/channels", nil).body
+			_, head, _ := strings.Cut(body, "<h1>Channels</h1>")
+			head, _, _ = strings.Cut(head, "</div>")
+
+			if got := strings.TrimSpace(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(head, "")); got != want {
+				t.Errorf("%s, Channels says %q, want %q", when, got, want)
+			}
+		}
+		fail := func(id string) {
+			t.Helper()
+
+			if err := srv.Store.RecordFetchError(t.Context(), id, errors.New("GET feed: 500 Internal Server Error")); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		addVideos(t, srv, "UCaaaa00000000000000001", "First", store.Followed, 1)
+		time.Sleep(2 * time.Hour)
+		addVideos(t, srv, "UCbbbb00000000000000001", "Second", store.Subscribed, 1)
+		check("with one channel checked and one waiting", "Checked 2 hours ago")
+		fail("UCaaaa00000000000000001")
+		check("with one channel failing", "Checked just now · 1 not updating")
+		fail("UCbbbb00000000000000001")
+		check("with every channel failing", "2 not updating")
+	})
 }
 
 func TestFetchErrorIsShown(t *testing.T) {
