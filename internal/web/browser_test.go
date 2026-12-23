@@ -277,6 +277,17 @@ func (b *browser) screenshot(name string) {
 	}
 }
 
+func (b *browser) beforeScripts(js string) {
+	b.t.Helper()
+
+	ctx, cancel := b.timeout()
+	defer cancel()
+
+	if _, err := chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: js}); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
 func (b *browser) wait(js string) {
 	b.t.Helper()
 
@@ -365,6 +376,30 @@ func TestBrowserWithoutJavaScript(t *testing.T) {
 
 	if got := b.listed(); len(got) != 0 {
 		t.Errorf("after Mark unseen, History lists %q, want nothing", got)
+	}
+
+	watch := "/watch/" + ids[5]
+	b.open(watch)
+
+	for _, tt := range []struct{ after, sel, path, video string }{
+		{"Mark seen on the Watch page", "article [data-toggle] button", watch, "article"},
+		{"Mark seen on the channel page", toggle(ids[0]), "/channels/UClist00000000000000001#video-" + ids[0], card(ids[0])},
+	} {
+		if tt.path != watch {
+			b.open("/channels/UClist00000000000000001")
+		}
+
+		b.followTo(tt.sel, tt.path)
+
+		if !b.has(tt.video + "[data-seen]") {
+			t.Errorf("after %s, the video isn't marked seen", tt.after)
+		}
+
+		b.followTo(tt.sel, tt.path)
+
+		if b.has(tt.video + "[data-seen]") {
+			t.Errorf("after %s and Mark unseen, the video is still marked seen", tt.after)
+		}
 	}
 }
 
@@ -473,6 +508,59 @@ func TestBrowserWatch(t *testing.T) {
 	if v, err := srv.Store.Video(t.Context(), ids[14]); err != nil || v.Seen() {
 		t.Errorf("reloading the Watch page after Mark unseen marked the video seen: %t, err = %v", v.Seen(), err)
 	}
+}
+
+func TestBrowserMarkUnseenWhileMarkingSeen(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 1)
+
+	if err := srv.Store.MarkSeen(t.Context(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	b := newBrowser(t, srv)
+	b.beforeScripts(`const send = fetch; fetch = async (...args) => {
+		await new Promise(done => setTimeout(done, 300));
+		return send(...args);
+	}`)
+	b.open("/watch/" + ids[0])
+	b.click("article [data-toggle] button")
+	b.wait(`!document.querySelector("article").hasAttribute("data-seen")`)
+
+	if v, err := srv.Store.Video(t.Context(), ids[0]); err != nil || v.Seen() {
+		t.Errorf("after Mark unseen, Video() is seen: %t, err = %v", v.Seen(), err)
+	}
+}
+
+func TestBrowserBackToAddChannel(t *testing.T) {
+	const address = "https://www.youtube.com/@nobody"
+
+	srv := newServer(t, false)
+	b := newBrowser(t, srv)
+
+	back := func(when string) {
+		t.Helper()
+		b.followTo(".brand", "/")
+		eval[bool](b, `setTimeout(() => history.back()); true`)
+		b.wait(`location.pathname === "/channels" && document.readyState === "complete"`)
+
+		if got := eval[string](b, `document.querySelector("[name=url]")?.value ?? ""`); got != address {
+			t.Errorf("going back to the form %s shows the address %q, want %q", when, got, address)
+		}
+	}
+
+	b.open("/channels")
+	b.typeInto("[name=url]", address)
+	back("before sending it")
+
+	b.open("/channels")
+	b.typeInto("[name=url]", address)
+
+	if status := b.follow(`form[action="/channels"] button`); status != http.StatusBadRequest {
+		t.Fatalf("adding an unknown handle: status %d, want 400", status)
+	}
+
+	back("after an error")
 }
 
 func TestBrowserAddChannel(t *testing.T) {
