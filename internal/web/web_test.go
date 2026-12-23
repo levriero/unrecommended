@@ -400,6 +400,76 @@ func TestReturnsOnlyToThisSite(t *testing.T) {
 	}
 }
 
+func TestHistoryPages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &web.Server{Store: openStore(t)}
+		ids := addVideos(t, srv, "UCpages0000000000000001", "Pages", store.Followed, 73)
+		unwatched, seen := ids[0], ids[1:]
+
+		for _, id := range slices.Backward(seen) {
+			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+
+			time.Sleep(time.Minute)
+		}
+
+		open := func(path, position string, want []string) string {
+			t.Helper()
+
+			body := do(t, srv, http.MethodGet, path, nil).body
+			if got := listed(body); !slices.Equal(got, want) {
+				t.Errorf("GET %s lists %q, want %q", path, got, want)
+			}
+
+			if !strings.Contains(body, position) {
+				t.Errorf("GET %s doesn't say %q", path, position)
+			}
+
+			return body
+		}
+		link := func(body, label string) string {
+			t.Helper()
+
+			m := regexp.MustCompile(`href="([^"]+)" aria-label="` + label + `"`).FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("History has no link to %s\n%s", label, body)
+			}
+
+			return html.UnescapeString(m[1])
+		}
+		markUnseen := func(ids []string) {
+			t.Helper()
+
+			for _, id := range ids {
+				if err := srv.Store.MarkUnseen(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		first := open("/history", "Page 1 of 3", seen[:24])
+		last := open(link(first, "Page 3"), "Page 3 of 3", seen[48:])
+
+		markUnseen(seen[48:53])
+
+		if err := srv.Store.MarkSeen(t.Context(), unwatched); err != nil {
+			t.Fatal(err)
+		}
+
+		open(link(last, "Previous page"), "Page 2 of 3", seen[24:48])
+		open(link(last, "Page 2"), "Page 2 of 3", seen[24:48])
+
+		markUnseen(seen[:5])
+		open(link(first, "Next page"), "Page 2 of 3", seen[24:48])
+		open(link(first, "Page 2"), "Page 2 of 3", seen[24:48])
+
+		if resp := do(t, srv, http.MethodGet, "/history?p=9223372036854775000&after=1.x", nil); resp.status != http.StatusOK {
+			t.Errorf("GET /history with a huge page number = %d, want 200", resp.status)
+		}
+	})
+}
+
 func TestPages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		srv := &web.Server{Store: openStore(t)}
