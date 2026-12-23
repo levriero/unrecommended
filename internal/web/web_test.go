@@ -32,10 +32,10 @@ const (
 
 var newVideos = []string{newestVideo, "0c-1KJwSMCw", "7YPaozbYPDk"}
 
-func readTestdata(t *testing.T, name string) []byte {
+func readFile(t *testing.T, path string) []byte {
 	t.Helper()
 
-	b, err := os.ReadFile("testdata/" + name)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func readTestdata(t *testing.T, name string) []byte {
 
 func newServer(t *testing.T, dev bool) *web.Server {
 	t.Helper()
-	uploads := readTestdata(t, "uploads.xml")
+	uploads := readFile(t, "../feed/testdata/uploads.xml")
 	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("playlist_id") != "UULF"+strings.TrimPrefix(channelID, "UC") {
 			http.NotFound(w, r)
@@ -56,7 +56,7 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	}))
 	t.Cleanup(feeds.Close)
 
-	resolved, notFound := readTestdata(t, "resolve.json"), readTestdata(t, "notfound.json")
+	resolved, notFound := readFile(t, "testdata/resolve.json"), readFile(t, "testdata/notfound.json")
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if !strings.Contains(string(body), `"https://www.youtube.com/@justforfunc"`) {
