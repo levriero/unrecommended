@@ -72,9 +72,10 @@ type channelActions struct {
 }
 
 type channelsPage struct {
-	Form        addForm
-	Sections    []section
-	LastChecked time.Time
+	Form     addForm
+	Sections []section
+	Checked  time.Time
+	Failing  int
 }
 
 type addForm struct {

@@ -442,12 +442,15 @@ func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status i
 
 	var (
 		subscribed, followed []store.Channel
-		lastChecked          time.Time
+		checked              time.Time
+		failing              int
 	)
 
 	for _, c := range channels {
-		if c.LastSuccess.After(lastChecked) {
-			lastChecked = c.LastSuccess
+		if c.LastError != "" {
+			failing++
+		} else if checked.IsZero() || c.LastSuccess.Before(checked) {
+			checked = c.LastSuccess
 		}
 
 		if c.Tier == store.Followed {
@@ -463,9 +466,10 @@ func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status i
 		Path:    "/channels",
 		Notice:  n,
 		Content: channelsPage{
-			Form:        form,
-			Sections:    []section{{store.Subscribed, subscribed}, {store.Followed, followed}},
-			LastChecked: lastChecked,
+			Form:     form,
+			Sections: []section{{store.Subscribed, subscribed}, {store.Followed, followed}},
+			Checked:  checked,
+			Failing:  failing,
 		},
 	})
 }

@@ -632,6 +632,40 @@ func TestChannelsPage(t *testing.T) {
 	}
 }
 
+func TestChannelsPageSaysWhenChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &web.Server{Store: openStore(t)}
+
+		check := func(when, want string) {
+			t.Helper()
+
+			body := do(t, srv, http.MethodGet, "/channels", nil).body
+			_, head, _ := strings.Cut(body, "<h1>Channels</h1>")
+			head, _, _ = strings.Cut(head, "</div>")
+
+			if got := strings.TrimSpace(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(head, "")); got != want {
+				t.Errorf("%s, Channels says %q, want %q", when, got, want)
+			}
+		}
+		fail := func(id string) {
+			t.Helper()
+
+			if err := srv.Store.RecordFetchError(t.Context(), id, errors.New("GET feed: 500 Internal Server Error")); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		addVideos(t, srv, "UCaaaa00000000000000001", "First", store.Followed, 1)
+		time.Sleep(2 * time.Hour)
+		addVideos(t, srv, "UCbbbb00000000000000001", "Second", store.Subscribed, 1)
+		check("with one channel checked and one waiting", "Checked 2 hours ago")
+		fail("UCaaaa00000000000000001")
+		check("with one channel failing", "Checked just now · 1 not updating")
+		fail("UCbbbb00000000000000001")
+		check("with every channel failing", "2 not updating")
+	})
+}
+
 func TestFetchErrorIsShown(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
