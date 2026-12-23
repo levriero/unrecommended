@@ -45,6 +45,20 @@ h2 {
 	outline-offset: 2px;
 }
 
+.picture {
+	flex: none;
+	border-radius: 50%;
+	outline: 1px solid rgb(255 255 255 / .12);
+	outline-offset: -1px;
+	background: var(--surface);
+}
+
+.who {
+	display: flex;
+	align-items: center;
+	gap: .75rem;
+}
+
 nav {
 	display: flex;
 	flex-wrap: wrap;
@@ -158,7 +172,6 @@ button {
 	.open {
 		all: unset;
 		display: block;
-		position: relative;
 		width: 100%;
 		cursor: pointer;
 
@@ -177,6 +190,11 @@ button {
 		}
 	}
 
+	.thumb {
+		display: block;
+		position: relative;
+	}
+
 	.seen {
 		position: absolute;
 		top: .5rem;
@@ -188,7 +206,21 @@ button {
 		font-weight: 600;
 	}
 
-	img {
+	.length {
+		position: absolute;
+		right: .5rem;
+		bottom: .5rem;
+		padding: .0625rem .3125rem;
+		border-radius: 4px;
+		background: rgb(0 0 0 / .8);
+		color: #fff;
+		font-size: .75rem;
+		font-weight: 500;
+		line-height: 1.125rem;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.thumb img {
 		display: block;
 		width: 100%;
 		aspect-ratio: 16 / 9;
@@ -218,6 +250,7 @@ button {
 	.meta {
 		display: flex;
 		flex: 1;
+		align-items: center;
 		gap: .3em;
 		min-width: 0;
 		font-size: .875rem;

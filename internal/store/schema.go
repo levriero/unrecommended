@@ -28,6 +28,9 @@ var migrations = []string{
 	) STRICT;
 
 	CREATE INDEX video_channel_id ON video (channel_id);`,
+
+	`ALTER TABLE channel ADD COLUMN picture TEXT NOT NULL DEFAULT '';
+	ALTER TABLE video ADD COLUMN length_seconds INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

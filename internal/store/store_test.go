@@ -468,6 +468,8 @@ func TestNotFound(t *testing.T) {
 		"SetTier":     func() error { return s.SetTier(ctx, chanA, store.Followed) },
 		"Remove":      func() error { return s.RemoveChannel(ctx, chanA) },
 		"RecordFetch": func() error { return s.RecordFetch(ctx, newFeed(chanA, "A")) },
+		"SetPicture":  func() error { return s.SetPicture(ctx, chanA, "https://example.com/a") },
+		"SetLength":   func() error { return s.SetLength(ctx, "nope", time.Minute) },
 		"RecordFetchError": func() error {
 			return s.RecordFetchError(ctx, chanA, errors.New("boom"))
 		},
@@ -720,6 +722,59 @@ func TestChannelVideos(t *testing.T) {
 		if want := v.ID == "backlog" || v.ID == "old"; v.SeenByStore != want {
 			t.Errorf("ChannelVideos() video %s has SeenByStore = %t, want %t", v.ID, v.SeenByStore, want)
 		}
+	}
+}
+
+func TestSetPicture(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("v1", day)), store.Subscribed)
+
+	const picture = "https://example.com/a"
+	if err := s.SetPicture(t.Context(), chanA, picture); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := s.Channel(t.Context(), chanA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := s.Video(t.Context(), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c.Picture != picture || v.ChannelPicture != picture {
+		t.Errorf("channel has picture %q and its video %q, want %q for both", c.Picture, v.ChannelPicture, picture)
+	}
+}
+
+func TestVideosWithoutLength(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("gone", 3*day), video("old", 2*day)), store.Subscribed)
+	addChannel(t, s, newFeed(chanB, "B", video("other", day)), store.Subscribed)
+	recordFetch(t, s, newFeed(chanA, "A", video("old", 2*day), video("known", day), video("new", time.Hour)))
+
+	if err := s.SetLength(t.Context(), "known", 90*time.Second); err != nil {
+		t.Fatal(err)
+	}
+
+	videos, err := s.VideosWithoutLength(t.Context(), chanA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(videos) != 2 || videos[0].ID != "new" || videos[1].ID != "old" {
+		t.Errorf("VideosWithoutLength() = %+v, want new and old", videos)
+	}
+
+	v, err := s.Video(t.Context(), "known")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if v.Length != 90*time.Second {
+		t.Errorf("Length = %v, want 1m30s", v.Length)
 	}
 }
 

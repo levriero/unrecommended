@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0
+
+- Videos show their length and their channel's picture. The picture is on the channel's page too.
+- The database is upgraded the first time this version starts, and earlier versions can't open it afterwards. To be able to go back, stop the app and copy its database before you upgrade.
+
 ## v0.1.3
 
 - Older videos no longer appear as new when a channel deletes or hides a recent one.

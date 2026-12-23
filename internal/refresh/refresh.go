@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/levriero/unrecommended/internal/details"
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -18,14 +20,16 @@ const (
 	cleanupInterval = 48 * time.Hour
 )
 
-// A Refresher fetches channel feeds and cleans up the store. Store and Feeds
-// must be set before Run is called.
+// A Refresher fetches channel feeds and cleans up the store. Store, Feeds and
+// YouTube must be set before Run is called.
 type Refresher struct {
-	Store *store.Store
-	Feeds *feed.Client
+	Store   *store.Store
+	Feeds   *feed.Client
+	YouTube *youtube.Client
 
-	// Logger records failed fetches and a summary of each refresh and
-	// cleanup. If it is nil, Run uses slog.Default().
+	// Logger records failed fetches, failed updates of channels' details and a
+	// summary of each refresh and cleanup. If it is nil, Run uses
+	// slog.Default().
 	Logger *slog.Logger
 }
 
@@ -36,8 +40,9 @@ type Refresher struct {
 // it and Run skips any that would have started in the meantime.
 //
 // A refresh fetches the channels one at a time and records each result with
-// Store.RecordFetch or Store.RecordFetchError. When ctx is done, Run stops
-// without recording the fetch in progress.
+// Store.RecordFetch or Store.RecordFetchError. It then calls details.Update for
+// each channel, and logs any error without counting it as a failed fetch. When
+// ctx is done, Run stops without recording the fetch in progress.
 func (r *Refresher) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
@@ -96,6 +101,17 @@ func (r *Refresher) refresh(ctx context.Context) {
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			r.logger().Error("refresh: recording fetch", "channel", c.ID, "err", err)
+		}
+	}
+
+	for _, c := range channels {
+		err := details.Update(ctx, r.Store, r.YouTube, c)
+		if ctx.Err() != nil {
+			return
+		}
+
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			r.logger().Warn("refresh: updating details", "channel", c.ID, "name", c.Name, "err", err)
 		}
 	}
 

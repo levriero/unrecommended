@@ -37,15 +37,23 @@
 <div class="card" data-video-card>
 	<form method="post" action="/videos/{{.ID}}/open">
 		<button class="open" data-video-open>
-			<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-			{{if .Seen}}
-				<span class="seen">Seen</span>
-			{{end}}
+			<span class="thumb">
+				<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+				{{if .Seen}}
+					<span class="seen">Seen</span>
+				{{end}}
+				{{if .Length}}
+					<span class="length">{{duration .Length}}</span>
+				{{end}}
+			</span>
 			<span class="title">{{.Title}}</span>
 		</button>
 	</form>
 	<div class="footer">
 		<span class="meta">
+			{{with .ChannelPicture}}
+				<img class="picture" src="{{.}}" width="24" height="24" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{end}}
 			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
 			<span class="published">· {{ago .Published}}</span>
 		</span>

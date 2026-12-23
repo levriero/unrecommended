@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/refresh"
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -37,7 +39,17 @@ func serveFeeds(t *testing.T) (string, *requestCounts) {
 	}
 
 	counts := &requestCounts{m: map[string]int{}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/", func(w http.ResponseWriter, r *http.Request) {
+		counts.add(r.URL.Path)
+
+		if counts.get(goodChannel) == 0 {
+			t.Errorf("%s requested before the last feed", r.URL.Path)
+		}
+
+		http.ServeFile(w, r, "../youtube/testdata/"+path.Base(r.URL.Path)+".json")
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		id := "UC" + strings.TrimPrefix(r.URL.Query().Get("playlist_id"), "UULF")
 		counts.add(id)
 
@@ -47,7 +59,9 @@ func serveFeeds(t *testing.T) (string, *requestCounts) {
 		}
 
 		w.Write(uploads)
-	}))
+	})
+
+	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
 	return srv.URL, counts
@@ -103,13 +117,13 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 
 	// A synctest bubble's clock doesn't advance while an idle connection's
 	// transport goroutine waits on the network.
-	client := &feed.Client{
-		HTTPClient: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}},
-		Endpoint:   endpoint,
-		Attempts:   1,
-	}
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
-	return s, &refresh.Refresher{Store: s, Feeds: client}
+	return s, &refresh.Refresher{
+		Store:   s,
+		Feeds:   &feed.Client{HTTPClient: client, Endpoint: endpoint, Attempts: 1},
+		YouTube: &youtube.Client{HTTPClient: client, Endpoint: endpoint + "/api"},
+	}
 }
 
 func start(t *testing.T, r *refresh.Refresher) (stop func()) {
@@ -195,6 +209,61 @@ func TestRunRefreshesEvery30Minutes(t *testing.T) {
 			if got := counts.get(goodChannel); got != step.want {
 				t.Fatalf("after %v more, server received %d requests, want %d", step.after, got, step.want)
 			}
+		}
+	})
+}
+
+func TestRunFetchesDetailsAfterFeeds(t *testing.T) {
+	endpoint, counts := serveFeeds(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, r := setup(t, endpoint)
+		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
+			t.Fatal(err)
+		}
+
+		stop := start(t, r)
+		defer stop()
+
+		synctest.Wait()
+
+		if got := counts.get("/api/browse"); got != 2 {
+			t.Errorf("YouTube received %d requests for pictures, want one for each of the 2 channels", got)
+		}
+
+		v, err := s.Video(t.Context(), newestVideo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if v.Length != 12*time.Minute+53*time.Second || v.ChannelPicture == "" {
+			t.Errorf("Video(%s) = %+v, want a length of 12m53s and a channel picture", newestVideo, v)
+		}
+	})
+}
+
+func TestRunKeepsRefreshingWithoutDetails(t *testing.T) {
+	endpoint, counts := serveFeeds(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, r := setup(t, endpoint)
+		r.YouTube.Endpoint = endpoint + "/missing"
+
+		stop := start(t, r)
+		defer stop()
+
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+
+		if got := counts.get(goodChannel); got != 2 {
+			t.Errorf("server received %d requests for the feed, want 2", got)
+		}
+
+		c, err := s.Channel(t.Context(), goodChannel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if c.LastError != "" {
+			t.Errorf("channel has the error %q, want none while its feed works", c.LastError)
 		}
 	})
 }
