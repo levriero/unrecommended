@@ -288,6 +288,11 @@ func TestWatch(t *testing.T) {
 		t.Errorf("GET /watch lists %q, want the channel's 7 latest other videos", got)
 	}
 
+	latest := listed(do(t, srv, http.MethodGet, "/channels/"+channelID, nil).body)[:7]
+	if got := listed(do(t, srv, http.MethodGet, "/watch/-XSlev-d7UY", nil).body); !slices.Equal(got, latest) {
+		t.Errorf("GET /watch of an old video lists %q, want the channel's 7 latest, %q", got, latest)
+	}
+
 	if resp := do(t, srv, http.MethodGet, "/", nil); !slices.Contains(listed(resp.body), newestVideo) {
 		t.Errorf("GET / doesn't list %s after a GET of its Watch page", newestVideo)
 	}
