@@ -776,7 +776,8 @@ h2 {
 		overflow-wrap: anywhere;
 	}
 
-	a {
+	a,
+	button {
 		display: grid;
 		place-items: center;
 		height: 2.5rem;
@@ -1035,7 +1036,7 @@ h2 {
 	.add .solid,
 	.add fieldset label,
 	.pages .step,
-	.toast a {
+	.toast :is(a, button) {
 		height: 2.75rem;
 	}
 }

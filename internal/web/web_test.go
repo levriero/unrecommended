@@ -467,8 +467,8 @@ func TestSetTier(t *testing.T) {
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	resp := setTier(t, srv, channelID, store.Followed)
-	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
-		t.Fatalf("POST tier = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	if want := "/channels?moved=" + channelID; resp.status != http.StatusSeeOther || resp.location != want {
+		t.Fatalf("POST tier = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
 	}
 
 	if got := channelTier(t, srv, channelID); got != store.Followed {
@@ -484,8 +484,8 @@ func TestSetTier(t *testing.T) {
 	page := "/channels/" + channelID
 
 	resp = do(t, srv, http.MethodPost, page+"/tier", url.Values{"tier": {"subscribed"}, "return": {page}})
-	if resp.status != http.StatusSeeOther || resp.location != page {
-		t.Errorf("POST tier from the channel's page = %d to %q, want 303 to %q", resp.status, resp.location, page)
+	if want := page + "?moved=" + channelID; resp.status != http.StatusSeeOther || resp.location != want {
+		t.Errorf("POST tier from the channel's page = %d to %q, want 303 to %q", resp.status, resp.location, want)
 	}
 }
 
@@ -502,29 +502,38 @@ func TestSetTierRejectsInvalidTier(t *testing.T) {
 	}
 }
 
-func TestRemoveChannel(t *testing.T) {
+func TestRemoveAndRestoreChannel(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
-	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
-		t.Fatalf("before the removal, GET / doesn't list %s", newestVideo)
-	}
-
 	resp := do(t, srv, http.MethodPost, "/channels/"+channelID+"/remove", url.Values{})
-	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
-		t.Fatalf("POST remove = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	if want := "/channels?removed=" + channelID; resp.status != http.StatusSeeOther || resp.location != want {
+		t.Fatalf("POST remove = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
 	}
 
-	if resp := do(t, srv, http.MethodGet, "/channels", nil); strings.Contains(resp.body, channelName) {
-		t.Errorf("GET /channels still lists %q after it was removed", channelName)
+	if resp := do(t, srv, http.MethodGet, resp.location, nil); !strings.Contains(resp.body, "/channels/"+channelID+"/restore") {
+		t.Errorf("the page after removing a channel doesn't offer to undo it\n%s", resp.body)
 	}
 
-	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / still lists %s after its channel was removed", newestVideo)
+	if resp := do(t, srv, http.MethodGet, "/channels", nil); strings.Contains(resp.body, channelID) {
+		t.Errorf("GET /channels still lists %s after it was removed", channelID)
+	}
+
+	if got := listed(do(t, srv, http.MethodGet, "/", nil).body); len(got) != 0 {
+		t.Errorf("GET / still lists %q after their channel was removed", got)
 	}
 
 	if resp := do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil); resp.status != http.StatusNotFound {
 		t.Errorf("GET /watch/%s after its channel was removed = %d, want 404", newestVideo, resp.status)
+	}
+
+	resp = do(t, srv, http.MethodPost, "/channels/"+channelID+"/restore", url.Values{})
+	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
+		t.Fatalf("POST restore = %d to %q, want 303 to /channels", resp.status, resp.location)
+	}
+
+	if got := listed(do(t, srv, http.MethodGet, "/", nil).body); !slices.Contains(got, newestVideo) {
+		t.Errorf("after restoring the channel, GET / lists %q, want its videos", got)
 	}
 }
 
@@ -536,6 +545,7 @@ func TestNotFound(t *testing.T) {
 		{http.MethodPost, "/videos/nope/unseen"},
 		{http.MethodPost, "/channels/UCnope/tier"},
 		{http.MethodPost, "/channels/UCnope/remove"},
+		{http.MethodPost, "/channels/UCnope/restore"},
 		{http.MethodGet, "/channels/UCnope"},
 		{http.MethodGet, "/nope"},
 	} {

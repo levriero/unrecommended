@@ -52,8 +52,10 @@ type unseenCounts struct {
 }
 
 type notice struct {
-	Text string
-	Link string
+	Text       string
+	Link       string
+	UndoAction string
+	UndoTier   store.Tier
 }
 
 type watchPage struct {

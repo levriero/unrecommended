@@ -33,6 +33,13 @@
 	<div class="toast" role="status">
 		<p>{{.Text}}</p>
 		{{if .Link}}<a href="{{.Link}}">View</a>{{end}}
+		{{if .UndoAction}}
+			<form method="post" action="{{.UndoAction}}" data-in-place>
+				<input type="hidden" name="return" value="{{$.Path}}">
+				{{with .UndoTier}}<input type="hidden" name="tier" value="{{.}}">{{end}}
+				<button>Undo</button>
+			</form>
+		{{end}}
 	</div>
 {{end}}
 {{end}}

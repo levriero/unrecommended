@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
-	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"github.com/levriero/unrecommended/internal/store"
@@ -145,53 +144,6 @@ func (b *browser) followTo(sel, path string) {
 	}
 }
 
-func (b *browser) confirm(sel string, accept bool) string {
-	b.t.Helper()
-
-	ctx, cancel := b.timeout()
-	defer cancel()
-
-	dialogs := chromedp.Events(ctx, page.JavascriptDialogOpening)
-	// chromedp's click doesn't return until the dialog is answered.
-	clicked := make(chan error, 1)
-
-	go func() {
-		if !accept {
-			clicked <- chromedp.Do(ctx, chromedp.Click(chromedp.CSS(sel)))
-			return
-		}
-
-		resp, err := chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(sel)))
-		if err == nil && resp.Status != http.StatusOK {
-			err = fmt.Errorf("status %d, want 200", resp.Status)
-		}
-
-		clicked <- err
-	}()
-
-	var msg string
-
-	for ev, err := range dialogs {
-		if err != nil {
-			b.t.Fatalf("waiting for a dialog after clicking %s: %v", sel, err)
-		}
-
-		msg = ev.Message
-
-		if _, err := chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept}); err != nil {
-			b.t.Fatalf("answering the dialog after clicking %s: %v", sel, err)
-		}
-
-		break
-	}
-
-	if err := <-clicked; err != nil {
-		b.t.Fatalf("clicking %s: %v", sel, err)
-	}
-
-	return msg
-}
-
 func (b *browser) typeInto(sel, text string) {
 	b.t.Helper()
 
@@ -276,6 +228,28 @@ func (b *browser) screenshot(name string) {
 	}
 }
 
+func (b *browser) run(actions ...chromedp.Action[chromedp.Void]) {
+	b.t.Helper()
+
+	ctx, cancel := b.timeout()
+	defer cancel()
+
+	if err := chromedp.Do(ctx, actions...); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func (b *browser) setScriptsDisabled(disabled bool) {
+	b.t.Helper()
+
+	ctx, cancel := b.timeout()
+	defer cancel()
+
+	if _, err := chromedp.Call(ctx, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: disabled}); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
 func (b *browser) wait(js string) {
 	b.t.Helper()
 
@@ -320,27 +294,11 @@ func toggle(id string) string { return card(id) + " .mark" }
 
 func title(id string) string { return card(id) + " .title" }
 
-func (b *browser) run(actions ...chromedp.Action[chromedp.Void]) {
-	b.t.Helper()
-
-	ctx, cancel := b.timeout()
-	defer cancel()
-
-	if err := chromedp.Do(ctx, actions...); err != nil {
-		b.t.Fatal(err)
-	}
+func channelForm(id, action string) string {
+	return `form[action="/channels/` + id + "/" + action + `"] button`
 }
 
-func (b *browser) setScriptsDisabled(disabled bool) {
-	b.t.Helper()
-
-	ctx, cancel := b.timeout()
-	defer cancel()
-
-	if _, err := chromedp.Call(ctx, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: disabled}); err != nil {
-		b.t.Fatal(err)
-	}
-}
+func options(id string) string { return `[popovertarget="options-` + id + `"]` }
 
 func TestBrowserWithoutJavaScript(t *testing.T) {
 	srv := newServer(t, false)
@@ -376,17 +334,24 @@ func TestBrowserWithoutJavaScript(t *testing.T) {
 	}
 
 	b.click(options(channelID))
-	b.followTo(channelForm(channelID, "tier"), "/channels")
+	b.followTo(channelForm(channelID, "tier"), "/channels?moved="+channelID)
+	b.followTo(".toast button", "/channels?moved="+channelID)
 
-	if got := channelTier(t, srv, channelID); got != store.Followed {
-		t.Errorf("after moving a channel, its tier is %q, want followed", got)
+	if got := channelTier(t, srv, channelID); got != store.Subscribed {
+		t.Errorf("after moving a channel and undoing it, its tier is %q, want subscribed", got)
 	}
 
 	b.click(options(channelID))
-	b.followTo(channelForm(channelID, "remove"), "/channels")
+	b.followTo(channelForm(channelID, "remove"), "/channels?removed="+channelID)
 
 	if b.has(options(channelID)) {
 		t.Error("Channels still lists a removed channel")
+	}
+
+	b.followTo(".toast button", "/channels")
+
+	if !b.has(options(channelID)) {
+		t.Error("Channels doesn't list the channel after Undo")
 	}
 }
 
@@ -542,40 +507,55 @@ func TestBrowserAddChannel(t *testing.T) {
 	}
 }
 
-func channelForm(id, action string) string {
-	return `form[action="/channels/` + id + "/" + action + `"] button`
-}
-
-func options(id string) string { return `[popovertarget="options-` + id + `"]` }
-
-func TestBrowserMoveAndRemoveChannel(t *testing.T) {
+func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
 	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Subscribed)
+
+	id := func(i int) string { return fmt.Sprintf("UCfiller%014d", i) }
+	for i := range 60 {
+		addVideos(t, srv, id(i), fmt.Sprintf("Channel %02d", i), store.Subscribed, 0)
+	}
+
 	b := newBrowser(t, srv)
-
 	b.open("/channels")
-	b.click(options(channelID))
+	b.markPage()
+
+	before := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).scrollIntoView({block: "center"}); scrollY`, options(id(40))))
+
+	step := func(name, sel, message string) {
+		t.Helper()
+		b.click(sel)
+		b.wait(fmt.Sprintf(`(document.querySelector(".toast p")?.textContent ?? "") === %q`, message))
+		b.checkSamePage(name)
+
+		if pos := eval[float64](b, "scrollY"); before < 200 || pos != before {
+			t.Errorf("%s moved the page from %v to %v", name, before, pos)
+		}
+
+		if got := b.path(); got != "/channels" {
+			t.Errorf("after %s, the address is %q, want /channels", name, got)
+		}
+	}
+
+	b.click(options(id(40)))
 	b.screenshot("menu")
-	b.followTo(channelForm(channelID, "tier"), "/channels")
+	step("Move", channelForm(id(40), "tier"), "Channel 40 moved to Followed.")
 
-	if got := channelTier(t, srv, channelID); got != store.Followed {
-		t.Errorf("after Move, the channel's tier is %q, want followed", got)
+	if got := channelTier(t, srv, id(40)); got != store.Followed {
+		t.Errorf("after Move, the channel's tier is %q", got)
 	}
 
-	b.click(options(channelID))
+	step("Undo", ".toast button", "Channel 40 moved to Subscribed.")
+	b.click(options(id(41)))
+	step("Remove", channelForm(id(41), "remove"), "Channel 41 removed.")
 
-	if msg := b.confirm(channelForm(channelID, "remove"), false); !strings.Contains(msg, channelName) {
-		t.Errorf("Remove asks %q, want a question that names %q", msg, channelName)
+	if b.has(options(id(41))) {
+		t.Error("Channels still lists a removed channel")
 	}
 
-	if !b.has(options(channelID)) {
-		t.Fatalf("Channels doesn't list %q after Remove was cancelled", channelName)
-	}
+	step("Undo", ".toast button", "")
 
-	b.confirm(channelForm(channelID, "remove"), true)
-
-	if b.path() != "/channels" || b.has(options(channelID)) {
-		t.Errorf("after Remove, page is %q and lists the channel: %t, want /channels without it", b.path(), b.has(options(channelID)))
+	if !b.has(options(id(41))) {
+		t.Error("Channels doesn't list the channel after Undo")
 	}
 }
 
@@ -592,18 +572,21 @@ func TestBrowserChannelPage(t *testing.T) {
 		t.Errorf("channel page's heading says %q, want %q", got, channelName)
 	}
 
-	b.followTo(channelForm(channelID, "tier"), page)
+	b.click(channelForm(channelID, "tier"))
+	b.wait(`document.querySelector(".toast p")?.textContent.endsWith("moved to Followed.")`)
 	b.screenshot("moved")
 
-	if got := channelTier(t, srv, channelID); got != store.Followed {
-		t.Errorf("after Move, the channel's tier is %q, want followed", got)
+	if got := b.path(); got != page {
+		t.Errorf("after Move, page is %q, want %q", got, page)
 	}
 
-	b.confirm(channelForm(channelID, "remove"), true)
-
-	if got := b.path(); got != "/channels" {
-		t.Errorf("after Remove, page is %q, want /channels", got)
+	if status := b.follow(channelForm(channelID, "remove")); status != http.StatusOK {
+		t.Fatalf("Remove: status %d, want 200", status)
 	}
+
+	b.wait(`location.pathname === "/channels" && location.search === ""`)
+	b.click(".toast button")
+	b.wait(fmt.Sprintf("!!document.querySelector(%q)", options(channelID)))
 }
 
 func TestBrowserNavMarksCurrentPage(t *testing.T) {

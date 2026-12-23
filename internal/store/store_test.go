@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -500,13 +501,15 @@ func TestNotFound(t *testing.T) {
 	ctx := t.Context()
 
 	for name, call := range map[string]func() error{
-		"Channel":       func() error { _, err := s.Channel(ctx, chanA); return err },
-		"Video":         func() error { _, err := s.Video(ctx, "nope"); return err },
-		"SetTier":       func() error { return s.SetTier(ctx, chanA, store.Followed) },
-		"Remove":        func() error { return s.RemoveChannel(ctx, chanA) },
-		"RecordFetch":   func() error { return s.RecordFetch(ctx, newFeed(chanA, "A")) },
-		"NeedsDetails":  func() error { _, err := s.NeedsDetails(ctx, chanA); return err },
-		"RecordDetails": func() error { return s.RecordDetails(ctx, &feed.Details{ChannelID: chanA}) },
+		"Channel":        func() error { _, err := s.Channel(ctx, chanA); return err },
+		"Video":          func() error { _, err := s.Video(ctx, "nope"); return err },
+		"SetTier":        func() error { return s.SetTier(ctx, chanA, store.Followed) },
+		"Remove":         func() error { return s.RemoveChannel(ctx, chanA) },
+		"RecordFetch":    func() error { return s.RecordFetch(ctx, newFeed(chanA, "A")) },
+		"Restore":        func() error { return s.RestoreChannel(ctx, chanA) },
+		"RemovedChannel": func() error { _, err := s.RemovedChannel(ctx, chanA); return err },
+		"NeedsDetails":   func() error { _, err := s.NeedsDetails(ctx, chanA); return err },
+		"RecordDetails":  func() error { return s.RecordDetails(ctx, &feed.Details{ChannelID: chanA}) },
 		"RecordFetchError": func() error {
 			return s.RecordFetchError(ctx, chanA, errors.New("boom"))
 		},
@@ -826,27 +829,92 @@ func TestSetTier(t *testing.T) {
 	}
 }
 
+func removeChannel(t *testing.T, s *store.Store, id string) {
+	t.Helper()
+
+	if err := s.RemoveChannel(t.Context(), id); err != nil {
+		t.Fatalf("RemoveChannel(%s) error = %v", id, err)
+	}
+}
+
 func TestRemoveChannel(t *testing.T) {
 	s := openStore(t)
 	addChannel(t, s, newFeed(chanA, "A", video("a1", day)), store.Subscribed)
 	addChannel(t, s, newFeed(chanB, "B", video("b1", day)), store.Subscribed)
-
-	if err := s.RemoveChannel(t.Context(), chanA); err != nil {
-		t.Fatalf("RemoveChannel() error = %v", err)
-	}
+	markSeen(t, s, "a1")
+	removeChannel(t, s, chanA)
 
 	if _, err := s.Channel(t.Context(), chanA); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Channel() of a removed channel error = %v, want ErrNotFound", err)
 	}
-	addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
 
 	if _, err := s.Video(t.Context(), "a1"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Video() of a removed channel's video error = %v, want ErrNotFound", err)
 	}
 
-	if _, err := s.Video(t.Context(), "b1"); err != nil {
-		t.Errorf("Video() of another channel's video error = %v", err)
+	if err := s.RecordFetch(t.Context(), newFeed(chanA, "A")); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("RecordFetch() of a removed channel error = %v, want ErrNotFound", err)
 	}
+
+	for name, mark := range map[string]func(context.Context, string) error{"MarkSeen": s.MarkSeen, "MarkUnseen": s.MarkUnseen} {
+		if err := mark(t.Context(), "a1"); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s() of a removed channel's video error = %v, want ErrNotFound", name, err)
+		}
+	}
+
+	channels, err := s.Channels(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(channels) != 1 || channels[0].ID != chanB {
+		t.Errorf("Channels() = %+v, want only B", channels)
+	}
+
+	checkHistory(t, s)
+
+	addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+
+	if _, err := s.Video(t.Context(), "a1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("after adding the channel again, Video() of its old video error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRestoreChannel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Followed)
+		recordFetch(t, s, newFeed(chanA, "A", video("seen", day), video("unseen", 2*day)))
+		markSeen(t, s, "seen")
+		removeChannel(t, s, chanA)
+		time.Sleep(day)
+
+		if _, err := s.Cleanup(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if c, err := s.RemovedChannel(t.Context(), chanA); err != nil || c.Name != "A" {
+			t.Errorf("RemovedChannel() = %+v, %v, want A", c, err)
+		}
+
+		if err := s.RestoreChannel(t.Context(), chanA); err != nil {
+			t.Fatalf("RestoreChannel() error = %v", err)
+		}
+
+		checkFollowed(t, s, "unseen")
+		checkHistory(t, s, "seen")
+
+		removeChannel(t, s, chanA)
+		time.Sleep(3 * day)
+
+		if _, err := s.Cleanup(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.RestoreChannel(t.Context(), chanA); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("RestoreChannel() after Cleanup() error = %v, want ErrNotFound", err)
+		}
+	})
 }
 
 func TestCleanup(t *testing.T) {

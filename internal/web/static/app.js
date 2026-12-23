@@ -1,3 +1,5 @@
+const oneOff = ["added", "moved", "removed"];
+
 document.addEventListener("submit", (event) => {
 	const form = event.target;
 
@@ -5,6 +7,9 @@ document.addEventListener("submit", (event) => {
 		event.preventDefault();
 		const video = form.closest("[data-video]");
 		setSeen(video, !("seen" in video.dataset));
+	} else if (form.matches("[data-in-place]")) {
+		event.preventDefault();
+		submitInPlace(form, event.submitter);
 	}
 });
 
@@ -16,7 +21,7 @@ window.addEventListener("pageshow", (event) => {
 const watched = document.querySelector("[data-watch]");
 if (watched && performance.getEntriesByType("navigation")[0]?.type === "navigate") setSeen(watched, true);
 
-hideAddedFromAddress();
+hideOneOffsFromAddress(location.href);
 
 async function setSeen(video, seen) {
 	if ("busy" in video.dataset) return;
@@ -47,9 +52,38 @@ async function setSeen(video, seen) {
 	}
 }
 
-function hideAddedFromAddress() {
-	const url = new URL(location.href);
-	url.searchParams.delete("added");
+async function submitInPlace(form, submitter) {
+	if ("busy" in form.dataset) return;
+	form.dataset.busy = "";
+
+	try {
+		const response = await fetch(form.action, {
+			method: "POST",
+			body: new URLSearchParams(new FormData(form, submitter)),
+		});
+		if (!response.ok) throw new Error(response.statusText);
+
+		const page = new DOMParser().parseFromString(await response.text(), "text/html");
+		document.querySelector(".toast")?.remove();
+		for (const part of [".bar", "main"]) {
+			document.querySelector(part).replaceWith(page.querySelector(part));
+		}
+		const toast = page.querySelector(".toast");
+		if (toast) {
+			document.body.append(toast);
+			toast.querySelector("button")?.focus({preventScroll: true});
+		}
+		hideOneOffsFromAddress(response.url);
+	} catch {
+		showError("Couldn’t save the change. Try again.");
+	} finally {
+		delete form.dataset.busy;
+	}
+}
+
+function hideOneOffsFromAddress(address) {
+	const url = new URL(address);
+	for (const name of oneOff) url.searchParams.delete(name);
 	if (url.href !== location.href) history.replaceState(history.state, "", url);
 }
 

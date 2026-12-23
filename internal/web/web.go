@@ -88,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /channels/{id}", s.channel)
 	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
+	mux.HandleFunc("POST /channels/{id}/restore", s.restoreChannel)
 	mux.HandleFunc("GET /static/", serveStatic)
 
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
@@ -415,11 +416,21 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 		path = channelPath(id)
 	}
 
-	http.Redirect(w, r, path, http.StatusSeeOther) //nolint:gosec // path is /channels or an escaped path under it
+	http.Redirect(w, r, path+"?moved="+url.QueryEscape(id), http.StatusSeeOther) //nolint:gosec // path is /channels or an escaped path under it
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.RemoveChannel(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.Store.RemoveChannel(r.Context(), id); err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+
+	http.Redirect(w, r, "/channels?removed="+url.QueryEscape(id), http.StatusSeeOther)
+}
+
+func (s *Server) restoreChannel(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.RestoreChannel(r.Context(), r.PathValue("id")); err != nil {
 		s.storeError(w, r, err)
 		return
 	}
@@ -471,21 +482,53 @@ func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status i
 }
 
 func (s *Server) notice(r *http.Request) (notice, error) {
-	id := r.URL.Query().Get("added")
-	if id == "" {
+	q := r.URL.Query()
+
+	switch {
+	case q.Has("removed"):
+		c, err := s.Store.RemovedChannel(r.Context(), q.Get("removed"))
+		if err != nil {
+			return notice{}, ignoreNotFound(err)
+		}
+
+		return notice{Text: c.Name + " removed.", UndoAction: channelPath(c.ID) + "/restore"}, nil
+	case q.Has("moved"):
+		c, err := s.Store.Channel(r.Context(), q.Get("moved"))
+		if err != nil {
+			return notice{}, ignoreNotFound(err)
+		}
+
+		return notice{
+			Text:       fmt.Sprintf("%s moved to %s.", c.Name, tierName(c.Tier)),
+			UndoAction: channelPath(c.ID) + "/tier",
+			UndoTier:   otherTier(c.Tier),
+		}, nil
+	case q.Has("added"):
+		c, err := s.Store.Channel(r.Context(), q.Get("added"))
+		if err != nil {
+			return notice{}, ignoreNotFound(err)
+		}
+
+		return notice{Text: fmt.Sprintf("%s added to %s.", c.Name, tierName(c.Tier)), Link: channelPath(c.ID)}, nil
+	default:
 		return notice{}, nil
 	}
+}
 
-	c, err := s.Store.Channel(r.Context(), id)
+func ignoreNotFound(err error) error {
 	if errors.Is(err, store.ErrNotFound) {
-		return notice{}, nil
+		return nil
 	}
 
-	if err != nil {
-		return notice{}, err
+	return err
+}
+
+func otherTier(t store.Tier) store.Tier {
+	if t == store.Subscribed {
+		return store.Followed
 	}
 
-	return notice{Text: fmt.Sprintf("%s added to %s.", c.Name, tierName(c.Tier)), Link: channelPath(c.ID)}, nil
+	return store.Subscribed
 }
 
 func (s *Server) unseenCounts(ctx context.Context) (unseenCounts, error) {
