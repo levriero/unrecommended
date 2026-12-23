@@ -707,31 +707,44 @@ func TestHistoryPages(t *testing.T) {
 		addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
 
 		names := []string{"v1", "v2", "v3", "v4", "v5", "v6", "v7"}
-		videos := []feed.Video{video("new", day)}
+		more := []string{"n1", "n2", "n3", "n4", "n5"}
 
-		for _, name := range names {
+		videos := make([]feed.Video, 0, len(names)+len(more))
+		for _, name := range slices.Concat(names, more) {
 			videos = append(videos, video(name, day))
 		}
 
 		recordFetch(t, s, newFeed(chanA, "A", videos...))
 
-		for _, name := range slices.Backward(names) {
-			markSeen(t, s, name)
-			time.Sleep(time.Minute)
-		}
-
-		list := func(n int, from store.Place, pages int, want ...string) (first, last store.Place) {
+		see := func(names ...string) {
 			t.Helper()
 
-			p, err := s.History(t.Context(), n, 2, from)
+			for _, name := range slices.Backward(names) {
+				markSeen(t, s, name)
+				time.Sleep(time.Minute)
+			}
+		}
+		unsee := func(names ...string) {
+			t.Helper()
+
+			for _, name := range names {
+				if err := s.MarkUnseen(t.Context(), name); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		list := func(from store.Place, number, pages int, want ...string) (first, last store.Place) {
+			t.Helper()
+
+			p, err := s.History(t.Context(), 1, 2, from)
 			if err != nil {
-				t.Fatalf("History(page %d) error = %v", n, err)
+				t.Fatalf("History(%+v) error = %v", from, err)
 			}
 
-			checkVideos(t, fmt.Sprintf("page %d", n), p.Videos, want...)
+			checkVideos(t, fmt.Sprintf("History(%+v)", from), p.Videos, want...)
 
-			if p.Number != n || p.Pages != pages {
-				t.Errorf("History page %d is page %d of %d, want %d of %d", n, p.Number, p.Pages, n, pages)
+			if p.Number != number || p.Pages != pages {
+				t.Errorf("History(%+v) is page %d of %d, want %d of %d", from, p.Number, p.Pages, number, pages)
 			}
 
 			a, z := p.Videos[0], p.Videos[len(p.Videos)-1]
@@ -739,39 +752,24 @@ func TestHistoryPages(t *testing.T) {
 			return store.Place{SeenAt: a.SeenAt, ID: a.ID, Before: true}, store.Place{SeenAt: z.SeenAt, ID: z.ID}
 		}
 
-		markUnseen := func(id string) {
-			t.Helper()
+		see(names...)
 
-			if err := s.MarkUnseen(t.Context(), id); err != nil {
-				t.Fatal(err)
-			}
-		}
+		_, last := list(store.Place{}, 1, 4, "v1", "v2")
 
-		_, last := list(1, store.Place{}, 4, "v1", "v2")
+		unsee("v1")
+		see("v2")
 
-		markUnseen("v1")
-		markSeen(t, s, "v2")
-		markSeen(t, s, "new")
+		first, last := list(last, 2, 4, "v3", "v4")
 
-		_, last = list(2, last, 4, "v3", "v4")
-		first, end := list(3, last, 4, "v5", "v6")
+		see(more...)
+		first, _ = list(first, 3, 6, "n5", "v2")
+		first, _ = list(first, 2, 6, "n3", "n4")
+		list(first, 1, 6, "n1", "n2")
 
-		markUnseen("v5")
-		markUnseen("v6")
+		_, last = list(last, 5, 6, "v5", "v6")
 
-		first, _ = list(2, first, 3, "v3", "v4")
-		list(1, first, 3, "new", "v2")
-		list(4, end, 4, "v7")
-
-		markUnseen("v7")
-		time.Sleep(time.Minute)
-
-		for _, id := range []string{"v5", "v6"} {
-			markSeen(t, s, id)
-		}
-
-		list(1, first, 2, "v5", "v6", "new", "v2")
-		list(3, end, 3, "v3", "v4")
+		unsee("n1", "n2", "n3", "n4", "n5", "v2", "v3", "v4", "v7")
+		list(last, 1, 1, "v5", "v6")
 	})
 }
 

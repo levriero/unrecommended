@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -377,9 +378,9 @@ func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error)
 
 // NeedsDetails reports whether the channel with the given ID has no picture,
 // or has a video in its latest successful fetch with no length. It leaves out
-// videos that RecordDetails got no length for in the last 24 hours, because
-// some, such as Shorts and live streams, may never get one. Videos that were
-// published less than an hour before RecordDetails still count.
+// videos that RecordDetails got no length for in the last 24 hours, because the
+// channel's page may never show one. Videos that were published less than an
+// hour before RecordDetails still count.
 func (s *Store) NeedsDetails(ctx context.Context, id string) (bool, error) {
 	var needs bool
 
@@ -510,10 +511,10 @@ type Place struct {
 // seen first, with up to size videos on each page. It omits videos that the
 // store marked seen itself.
 //
-// If from isn't the zero Place, the page starts or ends there, whatever n is,
-// so that turning a page doesn't skip videos when others have left the list or
-// joined it. Page 1 always starts with the latest video, so it can then hold up
-// to twice size videos.
+// If from isn't the zero Place, History ignores n and returns the page that
+// starts or ends there, so that turning a page doesn't skip videos when others
+// have left the list or joined it. If fewer than size videos come before that
+// place it returns the first page, and if none come after it, the last.
 func (s *Store) History(ctx context.Context, n, size int, from Place) (Page, error) {
 	p, err := s.history(ctx, n, size, from)
 	if err != nil {
@@ -528,11 +529,33 @@ func (s *Store) history(ctx context.Context, n, size int, from Place) (Page, err
 		where  = "v.seen_by = ?"
 		order  = "ORDER BY v.seen_at DESC, v.id"
 		before = where + " AND (v.seen_at > ? OR (v.seen_at = ? AND v.id < ?))"
-		upTo   = where + " AND (v.seen_at > ? OR (v.seen_at = ? AND v.id <= ?))"
+		after  = where + " AND (v.seen_at < ? OR (v.seen_at = ? AND v.id > ?))"
 	)
 
 	if from == (Place{}) {
 		return s.page(ctx, where, order, n, size, seenByUser)
+	}
+
+	var (
+		videos []Video
+		err    error
+		at     = from.SeenAt.UnixMilli()
+	)
+
+	if from.Before {
+		videos, err = s.videos(ctx, "WHERE "+before+" ORDER BY v.seen_at, v.id DESC LIMIT ?", seenByUser, at, at, from.ID, size)
+		slices.Reverse(videos)
+	} else {
+		videos, err = s.videos(ctx, "WHERE "+after+" "+order+" LIMIT ?", seenByUser, at, at, from.ID, size)
+	}
+
+	switch {
+	case err != nil:
+		return Page{}, err
+	case from.Before && len(videos) < size:
+		return s.page(ctx, where, order, 1, size, seenByUser)
+	case len(videos) == 0:
+		return s.page(ctx, where, order, math.MaxInt, size, seenByUser)
 	}
 
 	total, err := s.count(ctx, where, seenByUser)
@@ -540,39 +563,22 @@ func (s *Store) history(ctx context.Context, n, size int, from Place) (Page, err
 		return Page{}, err
 	}
 
-	preceding := upTo
-	if from.Before {
-		preceding = before
-	}
+	at = videos[0].SeenAt.UnixMilli()
 
-	at := from.SeenAt.UnixMilli()
-
-	offset, err := s.count(ctx, preceding, seenByUser, at, at, from.ID)
+	preceding, err := s.count(ctx, before, seenByUser, at, at, videos[0].ID)
 	if err != nil {
 		return Page{}, err
 	}
 
-	if !from.Before && offset >= total {
-		return s.page(ctx, where, order, n, size, seenByUser)
+	p := Page{Videos: videos, Total: total, Number: 1 + (preceding+size/2)/size}
+	if preceding > 0 {
+		p.Number = max(p.Number, 2)
 	}
 
-	p := Page{Number: max(n, 1), Total: total}
-
-	limit := size
-	if from.Before {
-		if p.Number == 1 {
-			limit = min(max(offset, size), 2*size)
-			offset = 0
-		} else {
-			offset = max(offset-size, 0)
-		}
-	}
-
-	p.Videos, err = s.videos(ctx, "WHERE "+where+" "+order+" LIMIT ? OFFSET ?", seenByUser, limit, offset)
-	left := max(total-offset-len(p.Videos), 0)
+	left := max(total-preceding-len(videos), 0)
 	p.Pages = p.Number + (left+size-1)/size
 
-	return p, err
+	return p, nil
 }
 
 const notRemoved = "channel_id IN (SELECT id FROM channel WHERE removed_at IS NULL)"
