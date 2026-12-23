@@ -510,6 +510,31 @@ func TestBrowserWatch(t *testing.T) {
 	}
 }
 
+func TestBrowserMarkUnseenWhileLoading(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 1)
+
+	if err := srv.Store.MarkSeen(t.Context(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	b := newBrowser(t, srv)
+	b.beforeScripts(`new MutationObserver(() => {
+		const button = document.querySelector("article [data-toggle] button");
+		if (!button || sessionStorage.clicked) return;
+		sessionStorage.clicked = "yes";
+		button.click();
+	}).observe(document, {childList: true, subtree: true})`)
+	b.open("/watch/" + ids[0])
+	b.wait(`sessionStorage.clicked && document.readyState === "complete"`)
+	b.wait(`!document.querySelector("article").hasAttribute("data-seen")`)
+	time.Sleep(200 * time.Millisecond)
+
+	if v, err := srv.Store.Video(t.Context(), ids[0]); err != nil || v.Seen() {
+		t.Errorf("after Mark unseen on a page that is still loading, Video() is seen: %t, err = %v", v.Seen(), err)
+	}
+}
+
 func TestBrowserMarkUnseenWhileMarkingSeen(t *testing.T) {
 	srv := newServer(t, false)
 	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 1)
