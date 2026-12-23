@@ -14,4 +14,4 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md), and run `mise exec -- just check` bef
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag publishes the image and the GitHub release, once lvr approves the run. The release notes are the `## vX.Y.Z` section of `CHANGELOG.md`, and the run fails without one. Push a tag only when asked.
+When you prepare a release, write its notes in a `## vX.Y.Z` section of `CHANGELOG.md`. The release fails without that section.
