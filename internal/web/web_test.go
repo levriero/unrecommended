@@ -284,6 +284,10 @@ func TestWatch(t *testing.T) {
 		t.Errorf("GET /watch = %d, want 200 with an embed of %q\n%s", resp.status, want, resp.body)
 	}
 
+	if got := listed(resp.body); len(got) != 7 || slices.Contains(got, newestVideo) || got[0] != newVideos[1] {
+		t.Errorf("GET /watch lists %q, want the channel's 7 latest other videos", got)
+	}
+
 	if resp := do(t, srv, http.MethodGet, "/", nil); !slices.Contains(listed(resp.body), newestVideo) {
 		t.Errorf("GET / doesn't list %s after a GET of its Watch page", newestVideo)
 	}

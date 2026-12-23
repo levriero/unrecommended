@@ -448,7 +448,7 @@ func TestBrowserWatch(t *testing.T) {
 	b.wait(`document.querySelector("article").hasAttribute("data-seen")`)
 	b.screenshot("watch")
 
-	if got := b.text("article [data-label]"); got != "Mark unseen" {
+	if got := b.text(".by [data-label]"); got != "Mark unseen" {
 		t.Errorf("Watch page's button says %q, want Mark unseen", got)
 	}
 
@@ -465,7 +465,7 @@ func TestBrowserWatch(t *testing.T) {
 
 	b.open("/watch/" + ids[14])
 	b.wait(`document.querySelector("article").hasAttribute("data-seen")`)
-	b.click("article [data-toggle] button")
+	b.click(".by [data-toggle] button")
 	b.wait(`!document.querySelector("article").hasAttribute("data-seen")`)
 	b.run(chromedp.Reload())
 	time.Sleep(200 * time.Millisecond)

@@ -37,6 +37,7 @@ func parsePage(file string) *template.Template {
 type page struct {
 	Title   string
 	Section string
+	Path    string
 	Content any
 
 	Unseen unseenCounts
@@ -45,6 +46,11 @@ type page struct {
 type unseenCounts struct {
 	Subscribed int `json:"subscribed"`
 	Followed   int `json:"followed"`
+}
+
+type watchPage struct {
+	Video store.Video
+	More  []card
 }
 
 type channelPage struct {

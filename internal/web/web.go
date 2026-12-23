@@ -45,7 +45,8 @@ var staticVersions = hashStatic()
 var staticFiles = http.FileServerFS(staticFS)
 
 const (
-	pageSize = 24
+	pageSize    = 24
+	sidebarSize = 7
 
 	unseenOnAdd = 3
 )
@@ -227,7 +228,20 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.render(w, r, http.StatusOK, watchTemplate, page{Title: v.Title, Content: v})
+	latest, err := s.Store.ChannelVideos(r.Context(), v.ChannelID, 1, sidebarSize+1)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	others := slices.DeleteFunc(latest.Videos, func(o store.Video) bool { return o.ID == v.ID })
+
+	content := watchPage{Video: v}
+	for _, o := range others[:min(len(others), sidebarSize)] {
+		content.More = append(content.More, card{Video: o, Return: r.URL.Path + "#video-" + o.ID})
+	}
+
+	s.render(w, r, http.StatusOK, watchTemplate, page{Title: v.Title, Path: r.URL.Path, Content: content})
 }
 
 func (s *Server) setSeen(set func(context.Context, string) error) http.HandlerFunc {
