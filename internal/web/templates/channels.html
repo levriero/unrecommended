@@ -32,7 +32,8 @@
 							<span class="name">{{.Name}}</span>
 							{{if .LastError}}
 								<span class="failing">Not updating</span>
-							{{else if .Unseen}}
+							{{end}}
+							{{if .Unseen}}
 								<span>{{.Unseen}} unseen</span>
 							{{end}}
 						</a>

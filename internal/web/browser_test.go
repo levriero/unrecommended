@@ -726,6 +726,29 @@ func inView(b *browser, sel string) bool {
 	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.top < innerHeight)(document.querySelector(%q).getBoundingClientRect())`, sel))
 }
 
+func fullyInView(b *browser, sel string) bool {
+	b.t.Helper()
+	return inView(b, sel) && eval[bool](b, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().bottom <= innerHeight`, sel))
+}
+
+func TestBrowserMenuNearBottom(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.resize(390, 844)
+	b.open("/channels")
+	bottom := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().bottom`, options(channelID)))
+
+	b.resize(390, int64(bottom)+8)
+	b.click(options(channelID))
+	b.screenshot("menu")
+
+	if !fullyInView(b, "#options-"+channelID) {
+		t.Error("the menu of a channel at the bottom of the window opens partly out of view")
+	}
+}
+
 func TestBrowserWidths(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
@@ -786,7 +809,7 @@ func TestBrowserWidths(t *testing.T) {
 		for _, sel := range []string{"add", "options-" + channelID, "options-UClist00000000000000001"} {
 			b.click(`[popovertarget="` + sel + `"]`)
 
-			if !inView(b, "#"+sel) {
+			if !fullyInView(b, "#"+sel) {
 				t.Errorf("at %d pixels wide, #%s opens partly out of view", width, sel)
 			}
 

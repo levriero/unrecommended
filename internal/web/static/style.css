@@ -555,8 +555,14 @@ h2 {
 		inset: auto;
 		margin: .25rem 0;
 		position-area: bottom span-left;
-		position-try-fallbacks: bottom span-right, top span-left, top span-right;
+		position-try-fallbacks: bottom span-right, top span-left, top span-right, --centred;
 	}
+}
+
+@position-try --centred {
+	position-area: none;
+	inset: 0;
+	margin: auto;
 }
 
 .menu {
@@ -661,6 +667,7 @@ h2 {
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
+		flex: none;
 		gap: .5rem;
 		margin-left: auto;
 	}
@@ -762,6 +769,10 @@ h2 {
 	.mark {
 		margin-right: 0;
 	}
+}
+
+body:has(.toast) main {
+	padding-bottom: 8rem;
 }
 
 .toast {
