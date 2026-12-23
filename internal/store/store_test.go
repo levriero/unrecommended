@@ -516,6 +516,34 @@ func TestRecordFetch(t *testing.T) {
 	})
 }
 
+func TestRecordFetchKeepsReturningVideosSeen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+		watched := video("watched", 4*day)
+		later := video("later", 3*day)
+		between := video("between", 2*day)
+		latest := video("latest", day)
+
+		recordFetch(t, s, newFeed(chanA, "A", watched))
+		markSeen(t, s, "watched")
+		recordFetch(t, s, newFeed(chanA, "A", latest, later))
+		time.Sleep(3 * day)
+
+		if _, err := s.Cleanup(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := s.Video(t.Context(), "watched"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("after Cleanup(), Video(watched) error = %v, want ErrNotFound", err)
+		}
+
+		recordFetch(t, s, newFeed(chanA, "A", latest, between, later, watched))
+		checkSubscriptions(t, s, "latest", "between", "later")
+		checkRecentlySeen(t, s)
+	})
+}
+
 func TestRecordFetchError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
@@ -689,7 +717,7 @@ func TestChannelVideos(t *testing.T) {
 	}
 
 	for _, v := range videos {
-		if want := v.ID == "backlog"; v.SeenByStore != want {
+		if want := v.ID == "backlog" || v.ID == "old"; v.SeenByStore != want {
 			t.Errorf("ChannelVideos() video %s has SeenByStore = %t, want %t", v.ID, v.SeenByStore, want)
 		}
 	}
