@@ -183,6 +183,8 @@ func (c *Client) FetchDetails(ctx context.Context, channelID string) (*Details, 
 	// In some countries YouTube sends a visitor without this cookie to a page
 	// that asks for consent.
 	req.Header.Set("Cookie", "SOCS=CAI")
+	// Without a language YouTube picks one, and some write 6:24 as 6.24.
+	req.Header.Set("Accept-Language", "en")
 
 	body, err := c.get(req, maxPageSize)
 	if err != nil {

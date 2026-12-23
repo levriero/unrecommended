@@ -1002,6 +1002,18 @@ h2 {
 	}
 }
 
+@media (width < 26rem) {
+	.bar {
+		> div {
+			padding: 0 .25rem;
+		}
+
+		nav a {
+			padding: 0 .4rem;
+		}
+	}
+}
+
 @media (width < 22rem) {
 	.bar nav small {
 		display: none;

@@ -10,11 +10,11 @@ import (
 )
 
 func TestFetchDetails(t *testing.T) {
-	var gotPath string
+	var gotPath, gotLanguage string
 
 	page := serveFile(t, http.StatusOK, "videos.html")
 	srv, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
+		gotPath, gotLanguage = r.URL.Path, r.Header.Get("Accept-Language")
 		page(w, r)
 	})
 	c := &feed.Client{ChannelEndpoint: srv.URL + "/channel/"}
@@ -26,6 +26,10 @@ func TestFetchDetails(t *testing.T) {
 
 	if want := "/channel/" + channelID + "/videos"; gotPath != want {
 		t.Errorf("request path = %q, want %q", gotPath, want)
+	}
+
+	if gotLanguage != "en" {
+		t.Errorf("request asks for language %q, want en, which writes lengths with colons", gotLanguage)
 	}
 
 	if !strings.HasPrefix(d.Picture, "https://yt3.googleusercontent.com/") || !strings.Contains(d.Picture, "=s176-") {

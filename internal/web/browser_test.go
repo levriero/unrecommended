@@ -618,11 +618,12 @@ func inView(b *browser, sel string) bool {
 func TestBrowserWidths(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
-	addVideos(t, srv, "UClist00000000000000001", strings.Repeat("Long name ", 8), store.Followed, 60)
+	addVideos(t, srv, "UClist00000000000000001", strings.Repeat("Long name ", 8), store.Followed, 1200)
+	addVideos(t, srv, "UCmany00000000000000001", "Many", store.Subscribed, 120)
 	markSeen(t, srv, newestVideo)
 
 	b := newBrowser(t, srv)
-	for _, width := range []int64{320, 390, 768, 1440} {
+	for _, width := range []int64{320, 360, 390, 768, 1440} {
 		if width < 600 {
 			b.resize(width, 844, chromedp.EmulateTouch)
 		} else {
