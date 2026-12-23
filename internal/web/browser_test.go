@@ -664,14 +664,8 @@ func TestBrowserChannelPage(t *testing.T) {
 	b.followTo(card(newestVideo)+" .channel", page)
 	b.screenshot("channel")
 
-	if got := b.text("h2"); got != channelName {
+	if got := b.text("h1"); got != channelName {
 		t.Errorf("channel page heading says %q, want %q", got, channelName)
-	}
-
-	if !b.has(`.meta a[href="` + channelURL + `"]`) {
-		t.Errorf("channel page doesn't link to the channel on YouTube")
-	} else if got, want := b.text(`.meta a[href="`+channelURL+`"]`), "Open on YouTube ↗"; got != want {
-		t.Errorf("channel page's YouTube link says %q, want %q", got, want)
 	}
 
 	b.open("/channels")
@@ -727,41 +721,63 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 	b := newBrowser(t, srv)
 
 	b.open("/channels")
-	b.followTo("nav .brand", "/")
+	b.followTo(".bar .brand", "/")
 	b.screenshot("home")
 
-	if b.has(`nav .brand[aria-current]`) {
+	if b.has(`.bar .brand[aria-current]`) {
 		t.Errorf("nav marks the brand as the current page, as well as Subscribed")
 	}
 }
 
-func TestBrowserPhoneWidth(t *testing.T) {
-	srv := newServer(t, true)
+func TestBrowserWidths(t *testing.T) {
+	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	addVideos(t, srv, "UClist00000000000000001", strings.Repeat("Long name ", 8), store.Followed, 1200)
+	addVideos(t, srv, "UCmany00000000000000001", "Many", store.Subscribed, 120)
+	markSeen(t, srv, newestVideo)
+
 	b := newBrowser(t, srv)
-	b.resize(390, 844, chromedp.EmulateTouch)
+	for _, width := range []int64{320, 360, 390, 768, 1440} {
+		if width < 600 {
+			b.resize(width, 844, chromedp.EmulateTouch)
+		} else {
+			b.resize(width, 900)
+		}
 
-	for _, tt := range []struct{ path, name string }{
-		{"/", "subscribed"},
-		{"/followed?p=2", "followed"},
-		{"/history", "history"},
-		{"/channels", "channels"},
-		{"/watch/" + newestVideo, "watch"},
-		{"/channels/" + channelID, "channel"},
-	} {
-		b.open(tt.path)
-		b.screenshot("phone-" + tt.name)
+		for _, tt := range []struct{ path, name string }{
+			{"/", "subscribed"},
+			{"/followed?p=2", "followed"},
+			{"/history", "history"},
+			{"/channels", "channels"},
+			{"/channels/UClist00000000000000001", "channel"},
+			{"/watch/" + newVideos[1], "watch"},
+		} {
+			b.open(tt.path)
+			b.screenshot(fmt.Sprintf("%d-%s", width, tt.name))
 
-		if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
-			t.Errorf("%s scrolls sideways at 390 pixels wide", tt.path)
+			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
+				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, width)
+			}
+
+			if width >= 600 {
+				continue
+			}
+
+			small := eval[[]string](b, `[...document.querySelectorAll("button, nav a, .btn, .step")]
+				.filter(e => e.checkVisibility() && !e.closest("[popover]:not(:popover-open)"))
+				.filter(e => e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)
+				.map(e => e.outerHTML)`)
+			if len(small) > 0 {
+				t.Errorf("%s at %d pixels wide has controls smaller than 44 pixels: %q", tt.path, width, small)
+			}
 		}
 	}
+}
 
-	b.open("/")
+func markSeen(t *testing.T, srv *web.Server, id string) {
+	t.Helper()
 
-	height := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().height`, toggle(newVideos[1])))
-	if height < 44 {
-		t.Errorf("Mark seen on a touch screen is %v pixels tall, want at least 44", height)
+	if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 }

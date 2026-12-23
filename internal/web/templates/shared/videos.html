@@ -36,17 +36,21 @@
 {{define "card" -}}
 <li class="card" id="video-{{.ID}}" data-video{{if .Seen}} data-seen{{end}}>
 	<a class="thumb" href="/watch/{{.ID}}" tabindex="-1" aria-hidden="true">
-		<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+		<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" width="480" height="270" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
 		{{if .Length}}<span class="length">{{duration .Length}}</span>{{end}}
 	</a>
-	<h3><a class="title" href="/watch/{{.ID}}" title="{{.Title}}">{{.Title}}</a></h3>
-	<div class="footer">
-		<span class="meta">
-			{{template "picture" picture .ChannelPicture .ChannelName 24}}
-			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
-			<span class="published">· {{if .ShowSeenAt}}Seen {{ago .SeenAt}}{{else}}{{ago .Published}}{{end}}</span>
-			{{if .Length}}<span class="hidden">, length {{duration .Length}}</span>{{end}}
-		</span>
+	<div class="details">
+		{{if .ShowChannel}}
+			<a href="/channels/{{.ChannelID}}" tabindex="-1" aria-hidden="true">{{template "picture" picture .ChannelPicture .ChannelName 36}}</a>
+		{{end}}
+		<div class="text">
+			<h3><a class="title" href="/watch/{{.ID}}" title="{{.Title}}">{{.Title}}</a></h3>
+			{{if .ShowChannel}}<p><a class="channel" href="/channels/{{.ChannelID}}">{{.ChannelName}}</a></p>{{end}}
+			<p>
+				{{- if .ShowSeenAt}}Seen {{template "time" .SeenAt}}{{else}}{{template "time" .Published}}{{end}}
+				{{- if .Length}}<span class="hidden">, length {{duration .Length}}</span>{{end -}}
+			</p>
+		</div>
 		{{template "toggle" .}}
 	</div>
 </li>
@@ -55,9 +59,13 @@
 {{define "toggle" -}}
 <form method="post" action="/videos/{{.ID}}/{{if .Seen}}unseen{{else}}seen{{end}}" data-toggle>
 	<input type="hidden" name="return" value="{{.Return}}">
-	<button class="mark"><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span><span class="hidden">: {{.Title}}</span></button>
+	<button class="mark" title="{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}">{{template "icon-seen"}}<span class="hidden"><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span>: {{.Title}}</span></button>
 </form>
 {{end}}
+
+{{define "time" -}}
+<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}" title="{{day .}}">{{ago .}}</time>
+{{- end}}
 
 {{define "picture" -}}
 {{if .URL -}}

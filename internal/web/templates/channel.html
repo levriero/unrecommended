@@ -1,12 +1,17 @@
 {{define "main" -}}
 {{with .Content}}
-<h2 class="who">{{template "picture" picture .Channel.Picture .Channel.Name 48}}{{.Channel.Name}}</h2>
-<p class="meta">
-	{{.Channel.Tier}} · refreshed {{ago .Channel.LastSuccess}} ·
-	<a href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube ↗</a>
-</p>
+<header class="who">
+	{{template "picture" picture .Channel.Picture .Channel.Name 80}}
+	<div>
+		<h1>{{.Channel.Name}}</h1>
+		<p>{{tier .Channel.Tier}} · Checked {{template "time" .Channel.LastSuccess}}</p>
+	</div>
+	<div class="actions">
+		<a class="btn" href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube</a>
+	</div>
+</header>
 {{with .Channel.LastError}}
-	<p class="failing">{{.}} (failing since {{ago $.Content.Channel.FailingSince}})</p>
+	<p class="failing"><strong>Not updating since {{template "time" $.Content.Channel.FailingSince}}.</strong> {{.}}</p>
 {{end}}
 {{template "videos" .List}}
 {{end}}

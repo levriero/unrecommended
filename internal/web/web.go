@@ -192,8 +192,9 @@ func (s *Server) unseen(tier store.Tier) http.HandlerFunc {
 			}
 
 			l.Cards = append(l.Cards, card{
-				Video:  v,
-				Return: r.URL.RequestURI() + "#video-" + next.ID,
+				Video:       v,
+				Return:      r.URL.RequestURI() + "#video-" + next.ID,
+				ShowChannel: true,
 			})
 		}
 
@@ -213,7 +214,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	l.History = true
 
 	for _, v := range p.Videos {
-		l.Cards = append(l.Cards, card{Video: v, Return: r.URL.RequestURI(), ShowSeenAt: true})
+		l.Cards = append(l.Cards, card{Video: v, Return: r.URL.RequestURI(), ShowChannel: true, ShowSeenAt: true})
 	}
 
 	s.render(w, r, http.StatusOK, listTemplate, page{Title: "History", Section: "/history", Content: l})
