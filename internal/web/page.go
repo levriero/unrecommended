@@ -114,17 +114,16 @@ func newHistoryList(p store.Page) list {
 		return l
 	}
 
-	link := func(n int, side string, v store.Video) string {
-		at := strconv.FormatInt(v.SeenAt.UnixMilli(), 10) + "." + v.ID
-		return "/history?" + url.Values{"p": {strconv.Itoa(n)}, side: {at}}.Encode()
+	link := func(side string, v store.Video) string {
+		return "/history?" + side + "=" + url.QueryEscape(strconv.FormatInt(v.SeenAt.UnixMilli(), 10)+"."+v.ID)
 	}
 
 	if l.Previous != "" {
-		l.Previous = link(p.Number-1, "before", p.Videos[0])
+		l.Previous = link("before", p.Videos[0])
 	}
 
 	if l.Next != "" {
-		l.Next = link(p.Number+1, "after", p.Videos[len(p.Videos)-1])
+		l.Next = link("after", p.Videos[len(p.Videos)-1])
 	}
 
 	for i, k := range l.Links {
@@ -143,6 +142,8 @@ func newHistoryList(p store.Page) list {
 func pageNumbers(current, pages int) []int {
 	const most = 7
 
+	var numbers []int
+
 	from, to := current-1, current+1
 	if current < 4 {
 		to = 5
@@ -152,17 +153,10 @@ func pageNumbers(current, pages int) []int {
 		from = pages - 4
 	}
 
-	if pages <= most {
-		from, to = 1, pages
-	}
-
-	numbers := []int{1}
-	for n := max(from, 2); n <= min(to, pages-1); n++ {
-		numbers = append(numbers, n)
-	}
-
-	if pages > 1 {
-		numbers = append(numbers, pages)
+	for n := 1; n <= pages; n++ {
+		if pages <= most || n == 1 || n == pages || (from <= n && n <= to) {
+			numbers = append(numbers, n)
+		}
 	}
 
 	return numbers
