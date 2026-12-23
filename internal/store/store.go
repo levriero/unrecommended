@@ -26,6 +26,8 @@ const (
 	FollowWindow = 15 * 24 * time.Hour
 
 	seenRetention = 48 * time.Hour
+	lengthRetry   = 24 * time.Hour
+	lengthDelay   = time.Hour
 
 	seenByUser = "user"
 	seenByApp  = "app"
@@ -376,15 +378,19 @@ func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error)
 }
 
 // NeedsDetails reports whether the channel with the given ID has no picture,
-// or has a video in its latest successful fetch with no length.
+// or has a video in its latest successful fetch with no length. It leaves out
+// videos that RecordDetails got no length for in the last 24 hours, because
+// some, such as Shorts and live streams, may never get one. Videos that were
+// published less than an hour before RecordDetails still count.
 func (s *Store) NeedsDetails(ctx context.Context, id string) (bool, error) {
 	var needs bool
 
 	err := s.db.QueryRowContext(ctx, `
 		SELECT c.picture = '' OR EXISTS (
 			SELECT 1 FROM video WHERE channel_id = c.id AND in_feed = 1 AND length_seconds IS NULL
+				AND (no_length_at IS NULL OR no_length_at <= ?)
 		)
-		FROM channel c WHERE c.id = ?`, id).Scan(&needs)
+		FROM channel c WHERE c.id = ?`, time.Now().Add(-lengthRetry).UnixMilli(), id).Scan(&needs)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -422,7 +428,13 @@ func (s *Store) RecordDetails(ctx context.Context, d *feed.Details) error {
 			}
 		}
 
-		return nil
+		now := time.Now()
+		_, err = tx.ExecContext(ctx, `
+			UPDATE video SET no_length_at = ?
+			WHERE channel_id = ? AND in_feed = 1 AND length_seconds IS NULL AND published_at <= ?`,
+			now.UnixMilli(), d.ChannelID, now.Add(-lengthDelay).UnixMilli())
+
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("store: record details of %s: %w", d.ChannelID, err)
