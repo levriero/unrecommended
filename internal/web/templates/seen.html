@@ -1,7 +1,7 @@
 {{template "head" (page "Recently seen" "/seen")}}
 <h2>Recently seen</h2>
 {{with .}}
-	{{template "grid" cards . "unseen"}}
+	<div class="history">{{template "grid" .}}</div>
 {{else}}
 	<p class="empty">Nothing seen recently.</p>
 {{end}}

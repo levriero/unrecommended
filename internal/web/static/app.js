@@ -1,0 +1,53 @@
+document.addEventListener("submit", (event) => {
+	const form = event.target;
+
+	if (form.matches("[data-toggle]")) {
+		event.preventDefault();
+		const video = form.closest("[data-video]");
+		setSeen(video, !("seen" in video.dataset));
+	}
+});
+
+// Browsers can go back to a page as it was left, without asking the server.
+window.addEventListener("pageshow", (event) => {
+	if (event.persisted) location.reload();
+});
+
+const watched = document.querySelector("[data-watch]");
+if (watched && performance.getEntriesByType("navigation")[0]?.type === "navigate") setSeen(watched, true);
+
+async function setSeen(video, seen) {
+	if ("busy" in video.dataset) return;
+	video.dataset.busy = "";
+
+	const form = video.querySelector("[data-toggle]");
+	const action = form.action.replace(/(un)?seen$/, seen ? "seen" : "unseen");
+	try {
+		const response = await fetch(action, {method: "POST", headers: {Accept: "application/json"}});
+		if (!response.ok) throw new Error(response.statusText);
+
+		const label = seen ? "Mark unseen" : "Mark seen";
+		video.toggleAttribute("data-seen", seen);
+		form.action = action.replace(/(un)?seen$/, seen ? "unseen" : "seen");
+		form.querySelector("[data-label]").textContent = label;
+		const button = form.querySelector("button");
+		if (button.title) button.title = label;
+
+		document.querySelector(".toast[role=alert]")?.remove();
+	} catch {
+		showError(`Couldn’t mark the video ${seen ? "seen" : "unseen"}. Try again.`);
+	} finally {
+		delete video.dataset.busy;
+	}
+}
+
+function showError(message) {
+	document.querySelector(".toast")?.remove();
+	const toast = document.createElement("div");
+	toast.className = "toast";
+	toast.role = "alert";
+	const text = document.createElement("p");
+	text.textContent = message;
+	toast.append(text);
+	document.body.append(toast);
+}

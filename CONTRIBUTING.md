@@ -12,6 +12,6 @@ Install the tools with [mise](https://mise.jdx.dev) by running `mise install`, t
 
 ## A few things worth knowing
 
-You can use the app with JavaScript turned off. If you're adding a bit of JavaScript to a form, the [dismiss button](internal/web/static/dismiss.js) is a good example. There's no separate frontend build.
+You can use the app with JavaScript turned off. If you're adding a bit of JavaScript to a form, the Mark seen button in [app.js](internal/web/static/app.js) is a good example. There's no separate frontend build.
 
 Ideally, any upgrade should work with the database someone already has. If you need to change the schema, add a migration rather than editing one that's been released.

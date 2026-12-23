@@ -374,8 +374,8 @@ func TestAddChannelLeavesNewestUnseen(t *testing.T) {
 			t.Fatalf("Video() error = %v", err)
 		}
 
-		if !v.SeenByStore {
-			t.Errorf("Video(a4).SeenByStore = false, want true")
+		if !v.Seen() {
+			t.Errorf("Video(a4).Seen() = false, want true")
 		}
 	})
 }
@@ -397,8 +397,8 @@ func TestAddChannelFollowedLeavesOnlyRecentUnseen(t *testing.T) {
 			t.Fatalf("Video(%s) error = %v", id, err)
 		}
 
-		if seen := v.SeenByStore; seen != wantSeen {
-			t.Errorf("Video(%s).SeenByStore = %t, want %t", id, seen, wantSeen)
+		if v.Seen() != wantSeen {
+			t.Errorf("Video(%s).Seen() = %t, want %t", id, v.Seen(), wantSeen)
 		}
 	}
 }
@@ -474,7 +474,6 @@ func TestNotFound(t *testing.T) {
 			return s.RecordFetchError(ctx, chanA, errors.New("boom"))
 		},
 		"MarkSeen":   func() error { return s.MarkSeen(ctx, "nope") },
-		"Dismiss":    func() error { return s.Dismiss(ctx, "nope") },
 		"MarkUnseen": func() error { return s.MarkUnseen(ctx, "nope") },
 	} {
 		if err := call(); !errors.Is(err, store.ErrNotFound) {
@@ -631,72 +630,18 @@ func TestMarkSeenAndUnseen(t *testing.T) {
 	})
 }
 
-func TestMarkSeenLeavesBacklogSeenByApp(t *testing.T) {
+func TestBacklogEntersRecentlySeenWhenMarkedSeen(t *testing.T) {
 	s := openStore(t)
-	addChannel(t, s, newFeed(chanA, "A", video("backlog", day)), store.Subscribed)
+	addChannel(t, s, newFeed(chanA, "A", video("watched", day), video("wanted", 2*day)), store.Subscribed)
 
-	markSeen(t, s, "backlog")
-	checkRecentlySeen(t, s)
+	markSeen(t, s, "watched")
+	checkRecentlySeen(t, s, "watched")
 
-	if err := s.MarkUnseen(t.Context(), "backlog"); !errors.Is(err, store.ErrNotAllowed) {
-		t.Errorf("MarkUnseen(backlog) after MarkSeen error = %v, want ErrNotAllowed", err)
-	}
-}
-
-func TestDismiss(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := openStore(t)
-		addChannel(t, s, newFeed(chanA, "A", video("backlog", 2*day)), store.Subscribed)
-		recordFetch(t, s, newFeed(chanA, "A", video("v1", day), video("backlog", 2*day)))
-		addChannel(t, s, newFeed(chanB, "B"), store.Followed)
-		recordFetch(t, s, newFeed(chanB, "B", video("f1", day)))
-
-		if err := s.Dismiss(t.Context(), "v1"); err != nil {
-			t.Fatalf("Dismiss(v1) error = %v", err)
-		}
-
-		checkSubscriptions(t, s)
-		checkRecentlySeen(t, s, "v1")
-
-		dismissed, err := s.Video(t.Context(), "v1")
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		time.Sleep(time.Minute)
-
-		if err := s.Dismiss(t.Context(), "v1"); err != nil {
-			t.Errorf("Dismiss(v1) again error = %v, want nil", err)
-		}
-
-		if v, err := s.Video(t.Context(), "v1"); err != nil || !v.SeenAt.Equal(dismissed.SeenAt) {
-			t.Errorf("after a second Dismiss, SeenAt = %v, %v, want %v unchanged", v.SeenAt, err, dismissed.SeenAt)
-		}
-
-		for _, id := range []string{"backlog", "f1"} {
-			if err := s.Dismiss(t.Context(), id); !errors.Is(err, store.ErrNotAllowed) {
-				t.Errorf("Dismiss(%s) error = %v, want ErrNotAllowed", id, err)
-			}
-		}
-
-		checkRecentlySeen(t, s, "v1")
-		checkFollowing(t, s, "f1")
-	})
-}
-
-func TestMarkUnseenOnlyUserSeen(t *testing.T) {
-	s := openStore(t)
-	addChannel(t, s, newFeed(chanA, "A", video("backlog", 2*day)), store.Subscribed)
-	recordFetch(t, s, newFeed(chanA, "A", video("v1", day), video("backlog", 2*day)))
-
-	if err := s.MarkUnseen(t.Context(), "backlog"); !errors.Is(err, store.ErrNotAllowed) {
-		t.Errorf("MarkUnseen(backlog) error = %v, want ErrNotAllowed", err)
-	}
-	if err := s.MarkUnseen(t.Context(), "v1"); err != nil {
-		t.Errorf("MarkUnseen(v1) of an unseen video error = %v, want nil", err)
+	if err := s.MarkUnseen(t.Context(), "wanted"); err != nil {
+		t.Fatalf("MarkUnseen(wanted) error = %v", err)
 	}
 
-	checkSubscriptions(t, s, "v1")
+	checkSubscriptions(t, s, "wanted")
 }
 
 func TestChannelVideos(t *testing.T) {
@@ -712,17 +657,6 @@ func TestChannelVideos(t *testing.T) {
 	}
 	checkVideos(t, "ChannelVideos", list(chanA), "new", "opened", "backlog", "old")
 	checkVideos(t, "ChannelVideos of an unknown channel", list("UCnope"))
-
-	videos, err := s.ChannelVideos(t.Context(), chanA)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, v := range videos {
-		if want := v.ID == "backlog" || v.ID == "old"; v.SeenByStore != want {
-			t.Errorf("ChannelVideos() video %s has SeenByStore = %t, want %t", v.ID, v.SeenByStore, want)
-		}
-	}
 }
 
 func TestDetails(t *testing.T) {

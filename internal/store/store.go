@@ -35,10 +35,6 @@ const (
 // they are given doesn't exist.
 var ErrNotFound = errors.New("not found")
 
-// ErrNotAllowed is the error that Store methods wrap when a video's seen state
-// or its channel's tier doesn't allow the change they were asked to make.
-var ErrNotAllowed = errors.New("not allowed")
-
 // A Tier decides how long a channel's videos stay on the home page.
 type Tier string
 
@@ -93,12 +89,10 @@ type Video struct {
 	// SeenAt is when the video was marked seen, or the zero time if it is
 	// unseen.
 	SeenAt time.Time
-
-	// SeenByStore reports whether the store marked the video seen itself, as
-	// AddChannel, SetTier and RecordFetch do, instead of MarkSeen or Dismiss.
-	// Such a video can't be dismissed or marked unseen.
-	SeenByStore bool
 }
+
+// Seen reports whether the video was marked seen.
+func (v Video) Seen() bool { return !v.SeenAt.IsZero() }
 
 // A DuplicateChannelError reports an attempt to add a channel that the store
 // already has. Its Channel field holds the stored channel.
@@ -492,8 +486,8 @@ func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
 	return videos, nil
 }
 
-// RecentlySeen returns the videos marked seen by MarkSeen or Dismiss, most
-// recently seen first. It omits videos that the store marked seen itself.
+// RecentlySeen returns the videos marked seen by MarkSeen, most recently seen
+// first. It omits videos that the store marked seen itself.
 func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
 	videos, err := s.videos(ctx, "WHERE v.seen_by = ? ORDER BY v.seen_at DESC, v.id", seenByUser)
 	if err != nil {
@@ -504,21 +498,11 @@ func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
 }
 
 // MarkSeen sets the seen time of the video with the given ID to now, even if
-// it was already seen. The video leaves the home page and appears in
-// RecentlySeen. If the store marked the video seen itself, MarkSeen changes
-// nothing and returns nil, so the video stays out of RecentlySeen and can't be
-// marked unseen.
+// it was already seen. The video leaves the home page and becomes the first
+// in RecentlySeen.
 func (s *Store) MarkSeen(ctx context.Context, id string) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, seenBy, err := videoState(ctx, tx, id)
-		if err != nil || seenBy.V == seenByApp {
-			return err
-		}
-
-		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?", time.Now().UnixMilli(), seenByUser, id)
-
-		return err
-	})
+	err := execOne(ctx, s.db, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?",
+		time.Now().UnixMilli(), seenByUser, id)
 	if err != nil {
 		return fmt.Errorf("store: mark %s seen: %w", id, err)
 	}
@@ -526,81 +510,15 @@ func (s *Store) MarkSeen(ctx context.Context, id string) error {
 	return nil
 }
 
-// Dismiss marks the unseen video with the given ID seen, as MarkSeen does, if
-// its channel is subscribed. If the video was already marked seen by MarkSeen
-// or Dismiss, Dismiss changes nothing and returns nil.
-//
-// Dismiss returns an error wrapping ErrNotAllowed if the video's channel is
-// followed or the store marked the video seen itself, and an error wrapping
-// ErrNotFound if the store doesn't have the video.
-func (s *Store) Dismiss(ctx context.Context, id string) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		tier, seenBy, err := videoState(ctx, tx, id)
-		switch {
-		case err != nil:
-			return err
-		case tier != Subscribed || seenBy.V == seenByApp:
-			return ErrNotAllowed
-		case seenBy.Valid:
-			return nil
-		}
-
-		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?", time.Now().UnixMilli(), seenByUser, id)
-
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("store: dismiss %s: %w", id, err)
-	}
-
-	return nil
-}
-
-// MarkUnseen clears the seen time of the video with the given ID if it was
-// marked seen by MarkSeen or Dismiss. The video returns to the home page if
-// its channel's tier would still show it. If the video is already unseen,
-// MarkUnseen changes nothing and returns nil.
-//
-// MarkUnseen returns an error wrapping ErrNotAllowed if the store marked the
-// video seen itself, and an error wrapping ErrNotFound if the store doesn't
-// have the video.
+// MarkUnseen clears the seen time of the video with the given ID. The video
+// leaves RecentlySeen and returns to the home page if its channel's tier would
+// still show it.
 func (s *Store) MarkUnseen(ctx context.Context, id string) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, seenBy, err := videoState(ctx, tx, id)
-		switch {
-		case err != nil:
-			return err
-		case seenBy.V == seenByApp:
-			return ErrNotAllowed
-		case !seenBy.Valid:
-			return nil
-		}
-
-		_, err = tx.ExecContext(ctx, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id)
-
-		return err
-	})
-	if err != nil {
+	if err := execOne(ctx, s.db, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id); err != nil {
 		return fmt.Errorf("store: mark %s unseen: %w", id, err)
 	}
 
 	return nil
-}
-
-func videoState(ctx context.Context, q querier, id string) (Tier, sql.Null[string], error) {
-	var (
-		tier   Tier
-		seenBy sql.Null[string]
-	)
-
-	err := q.QueryRowContext(ctx,
-		"SELECT c.tier, v.seen_by FROM video v JOIN channel c ON c.id = v.channel_id WHERE v.id = ?",
-		id).Scan(&tier, &seenBy)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
-
-	return tier, seenBy, err
 }
 
 // Cleanup deletes each video that its channel's latest successful fetch
@@ -722,9 +640,9 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
 	//nolint:gosec // every caller passes literal SQL and puts values in args
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT v.id, v.title, v.channel_id, c.name, c.picture, v.published_at, v.length_seconds, v.seen_at, v.seen_by IS ?
+		SELECT v.id, v.title, v.channel_id, c.name, c.picture, v.published_at, v.length_seconds, v.seen_at
 		FROM video v JOIN channel c ON c.id = v.channel_id
-		`+clause, append([]any{seenByApp}, args...)...)
+		`+clause, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -739,7 +657,7 @@ func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video
 			length    sql.Null[int64]
 			seenAt    sql.Null[int64]
 		)
-		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &v.ChannelPicture, &published, &length, &seenAt, &v.SeenByStore); err != nil {
+		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &v.ChannelPicture, &published, &length, &seenAt); err != nil {
 			return nil, err
 		}
 
