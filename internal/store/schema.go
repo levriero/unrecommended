@@ -31,6 +31,11 @@ var migrations = []string{
 
 	`ALTER TABLE channel ADD COLUMN picture TEXT NOT NULL DEFAULT '';
 	ALTER TABLE video ADD COLUMN length_seconds INTEGER;`,
+
+	`UPDATE video SET seen_at = unixepoch() * 1000, seen_by = 'app'
+	WHERE seen_at IS NULL
+		AND published_at < (unixepoch() - 15 * 24 * 60 * 60) * 1000
+		AND channel_id IN (SELECT id FROM channel WHERE tier = 'followed');`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

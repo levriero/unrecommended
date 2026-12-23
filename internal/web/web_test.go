@@ -422,18 +422,14 @@ func TestSetTier(t *testing.T) {
 	if got := channelTier(t, srv, channelID); got != store.Followed {
 		t.Errorf("after moving the channel to Followed, its tier is %q", got)
 	}
-	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / lists %s after its channel moved to Followed", newestVideo)
+	if resp := do(t, srv, http.MethodGet, "/", nil); !slices.Contains(listed(resp.body), newestVideo) {
+		t.Errorf("GET / doesn't list %s after its channel moved to Followed", newestVideo)
 	}
 
 	setTier(t, srv, channelID, store.Subscribed)
 
 	if got := channelTier(t, srv, channelID); got != store.Subscribed {
 		t.Errorf("after moving the channel back to Subscribed, its tier is %q", got)
-	}
-
-	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / lists %s, which dropped off while its channel was followed", newestVideo)
 	}
 }
 
@@ -513,7 +509,7 @@ func TestChannelLinks(t *testing.T) {
 
 func TestChannelPage(t *testing.T) {
 	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Subscribed)
+	addChannel(t, srv, channelURL, store.Followed)
 
 	path := "/channels/" + channelID
 

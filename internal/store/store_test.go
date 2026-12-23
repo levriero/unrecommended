@@ -236,6 +236,49 @@ func TestOpenUpgradesReleasedSchemas(t *testing.T) {
 	}
 }
 
+func TestUpgradeMarksExpiredFollowedVideosSeen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+
+	script, err := os.ReadFile(filepath.Join("testdata", "schema", "1.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recent := time.Now().Add(-14 * day).UnixMilli()
+
+	_, err = db.ExecContext(t.Context(), string(script)+`
+		INSERT INTO video VALUES
+			('expired', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Expired', 1763600000000, 1, NULL, NULL),
+			('recent', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Recent', ?, 1, NULL, NULL);`, recent)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	checkFollowing(t, s, "recent")
+	checkSubscriptions(t, s, "aaaaaaaaaa1")
+	checkRecentlySeen(t, s, "aaaaaaaaaa2")
+}
+
 func openAndClose(t *testing.T, path string) {
 	t.Helper()
 
@@ -378,29 +421,6 @@ func TestAddChannelLeavesNewestUnseen(t *testing.T) {
 			t.Errorf("Video(a4).Seen() = false, want true")
 		}
 	})
-}
-
-func TestAddChannelFollowedLeavesOnlyRecentUnseen(t *testing.T) {
-	s := openStore(t)
-
-	_, err := s.AddChannel(t.Context(), newFeed(chanA, "A",
-		video("new", day), video("old", store.FollowWindow+day), video("older", store.FollowWindow+2*day)), store.Followed, 3)
-	if err != nil {
-		t.Fatalf("AddChannel() error = %v", err)
-	}
-
-	checkFollowing(t, s, "new")
-
-	for id, wantSeen := range map[string]bool{"new": false, "old": true, "older": true} {
-		v, err := s.Video(t.Context(), id)
-		if err != nil {
-			t.Fatalf("Video(%s) error = %v", id, err)
-		}
-
-		if v.Seen() != wantSeen {
-			t.Errorf("Video(%s).Seen() = %t, want %t", id, v.Seen(), wantSeen)
-		}
-	}
 }
 
 func TestAddChannelAllUnseen(t *testing.T) {
@@ -589,22 +609,20 @@ func TestRecordFetchError(t *testing.T) {
 	})
 }
 
-func TestFollowing(t *testing.T) {
+func TestFollowingKeepsOldVideos(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
 		addChannel(t, s, newFeed(chanA, "A"), store.Followed)
 		addChannel(t, s, newFeed(chanB, "B"), store.Subscribed)
-		recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("edge", store.FollowWindow), video("old", store.FollowWindow+time.Second)))
+		recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("old", 100*day)))
 		recordFetch(t, s, newFeed(chanB, "B", video("sub", day)))
+		time.Sleep(100 * day)
 
-		checkFollowing(t, s, "new", "edge")
-		checkSubscriptions(t, s, "sub")
+		if _, err := s.Cleanup(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 
-		markSeen(t, s, "new")
-		checkFollowing(t, s, "edge")
-
-		time.Sleep(store.FollowWindow)
-		checkFollowing(t, s)
+		checkFollowing(t, s, "new", "old")
 		checkSubscriptions(t, s, "sub")
 	})
 }
@@ -647,7 +665,7 @@ func TestBacklogEntersRecentlySeenWhenMarkedSeen(t *testing.T) {
 func TestChannelVideos(t *testing.T) {
 	s := openStore(t)
 	addChannel(t, s, newFeed(chanA, "A", video("backlog", 3*day)), store.Followed)
-	recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("opened", 2*day), video("old", store.FollowWindow+day)))
+	recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("opened", 2*day), video("old", 30*day)))
 	addChannel(t, s, newFeed(chanB, "B"), store.Subscribed)
 	recordFetch(t, s, newFeed(chanB, "B", video("other", day)))
 	markSeen(t, s, "opened")
@@ -714,29 +732,21 @@ func TestDetails(t *testing.T) {
 }
 
 func TestSetTier(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := openStore(t)
-		addChannel(t, s, newFeed(chanA, "A"), store.Followed)
-		recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("old", store.FollowWindow+day)))
-		checkFollowing(t, s, "new")
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A"), store.Followed)
+	recordFetch(t, s, newFeed(chanA, "A", video("new", day), video("old", 30*day)))
 
-		setTier(t, s, chanA, store.Subscribed)
-		checkFollowing(t, s)
-		checkSubscriptions(t, s, "new")
-		checkRecentlySeen(t, s)
+	setTier(t, s, chanA, store.Subscribed)
+	checkFollowing(t, s)
+	checkSubscriptions(t, s, "new", "old")
 
-		time.Sleep(store.FollowWindow)
-		setTier(t, s, chanA, store.Subscribed)
-		checkSubscriptions(t, s, "new")
+	setTier(t, s, chanA, store.Followed)
+	checkSubscriptions(t, s)
+	checkFollowing(t, s, "new", "old")
 
-		setTier(t, s, chanA, store.Followed)
-		checkSubscriptions(t, s)
-		checkFollowing(t, s)
-
-		if err := s.SetTier(t.Context(), chanA, "favourite"); err == nil {
-			t.Error("SetTier() with an invalid tier succeeded, want error")
-		}
-	})
+	if err := s.SetTier(t.Context(), chanA, "favourite"); err == nil {
+		t.Error("SetTier() with an invalid tier succeeded, want error")
+	}
 }
 
 func TestRemoveChannel(t *testing.T) {
@@ -765,49 +775,25 @@ func TestRemoveChannel(t *testing.T) {
 func TestCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
-		addChannel(t, s, newFeed(chanA, "Sub"), store.Subscribed)
-		addChannel(t, s, newFeed(chanB, "Fol"), store.Followed)
-		recordFetch(t, s, newFeed(chanA, "Sub",
-			video("sub-seen-gone", day),
-			video("sub-seen-recently-gone", day),
-			video("sub-unseen-gone", store.FollowWindow+day),
-			video("sub-seen-listed", day),
+		addChannel(t, s, newFeed(chanA, "A"), store.Followed)
+		recordFetch(t, s, newFeed(chanA, "A",
+			video("seen-gone", day),
+			video("seen-recently-gone", day),
+			video("unseen-gone", 30*day),
+			video("seen-listed", day),
 		))
-		recordFetch(t, s, newFeed(chanB, "Fol",
-			video("fol-old-gone", store.FollowWindow-day),
-			video("fol-new-gone", day),
-			video("fol-old-listed", store.FollowWindow-day),
-		))
-		markSeen(t, s, "sub-seen-gone")
-		markSeen(t, s, "sub-seen-listed")
+		markSeen(t, s, "seen-gone")
+		markSeen(t, s, "seen-listed")
 
 		time.Sleep(2*day + time.Second)
-		markSeen(t, s, "sub-seen-recently-gone")
-		recordFetch(t, s, newFeed(chanA, "Sub", video("sub-seen-listed", 3*day)))
-		recordFetch(t, s, newFeed(chanB, "Fol", video("fol-old-listed", store.FollowWindow+day)))
+		markSeen(t, s, "seen-recently-gone")
+		recordFetch(t, s, newFeed(chanA, "A", video("seen-listed", 3*day)))
 
-		n, err := s.Cleanup(t.Context())
-		if err != nil {
-			t.Fatalf("Cleanup() error = %v", err)
+		if n, err := s.Cleanup(t.Context()); err != nil || n != 1 {
+			t.Errorf("Cleanup() = %d, %v, want 1", n, err)
 		}
 
-		if n != 2 {
-			t.Errorf("Cleanup() deleted %d videos, want 2", n)
-		}
-
-		for id, wantKept := range map[string]bool{
-			"sub-seen-gone":          false,
-			"sub-seen-recently-gone": true,
-			"sub-unseen-gone":        true,
-			"sub-seen-listed":        true,
-			"fol-old-gone":           false,
-			"fol-new-gone":           true,
-			"fol-old-listed":         true,
-		} {
-			_, err := s.Video(t.Context(), id)
-			if kept := err == nil; kept != wantKept {
-				t.Errorf("after Cleanup(), Video(%s) error = %v, want kept = %t", id, err, wantKept)
-			}
-		}
+		checkVideos(t, "ChannelVideos", func() ([]store.Video, error) { return s.ChannelVideos(t.Context(), chanA) },
+			"seen-listed", "seen-recently-gone", "unseen-gone")
 	})
 }

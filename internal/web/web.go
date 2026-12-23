@@ -78,8 +78,7 @@ type Server struct {
 	AllowedHosts []string
 
 	// Dev makes all of a newly added channel's videos unseen, instead of
-	// only its 3 most recent. A followed channel's videos older than
-	// store.FollowWindow are still stored as seen.
+	// only its 3 most recent.
 	Dev bool
 }
 
