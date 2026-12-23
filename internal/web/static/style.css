@@ -435,6 +435,10 @@ main {
 	}
 }
 
+aside h2 {
+	overflow-wrap: anywhere;
+}
+
 aside .none {
 	padding: 1rem 0;
 	justify-items: start;
@@ -513,11 +517,16 @@ h2 {
 		margin-right: auto;
 	}
 
+	> a:first-child > span {
+		min-width: 0;
+	}
+
 	strong {
 		display: block;
 		font-size: .9375rem;
 		font-weight: 500;
 		line-height: 1.25rem;
+		overflow-wrap: anywhere;
 	}
 
 	small {
@@ -607,6 +616,10 @@ h2 {
 }
 
 @media (width < 52rem) {
+	.side {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
 	.grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
@@ -738,7 +751,6 @@ h2 {
 	.watch {
 		iframe {
 			width: calc(100% + 2 * var(--side));
-			max-width: none;
 			max-height: none;
 			margin-inline: calc(-1 * var(--side));
 			border-radius: 0;
@@ -763,16 +775,16 @@ h2 {
 		}
 	}
 
-	.side {
-		grid-template-columns: minmax(0, 1fr);
-
-		.card {
-			grid-template-columns: 9.5rem minmax(0, 1fr);
-		}
+	.side .card {
+		grid-template-columns: 9.5rem minmax(0, 1fr);
 	}
 }
 
 @media (width < 26rem) {
+	.side .card {
+		grid-template-columns: 7.5rem minmax(0, 1fr);
+	}
+
 	.bar {
 		> div {
 			padding: 0 .25rem;
@@ -787,6 +799,12 @@ h2 {
 @media (width < 22rem) {
 	.bar nav small {
 		display: none;
+	}
+}
+
+@media (width >= 40rem) and (height < 30rem) {
+	.watch iframe {
+		max-height: calc(100svh - 6rem);
 	}
 }
 
@@ -906,6 +924,10 @@ h2 {
 		td:last-child {
 			padding-right: .5rem;
 		}
+	}
+
+	.name {
+		overflow-wrap: anywhere;
 	}
 
 	.youtube {

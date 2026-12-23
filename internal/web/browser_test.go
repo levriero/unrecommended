@@ -378,17 +378,14 @@ func TestBrowserWithoutJavaScript(t *testing.T) {
 		t.Errorf("after Mark unseen, History lists %q, want nothing", got)
 	}
 
-	watch := "/watch/" + ids[5]
-	b.open(watch)
+	watch, channel := "/watch/"+ids[5], "/channels/UClist00000000000000001"
 
-	for _, tt := range []struct{ after, sel, path, video string }{
-		{"Mark seen on the Watch page", "article [data-toggle] button", watch, "article"},
-		{"Mark seen on the channel page", toggle(ids[0]), "/channels/UClist00000000000000001#video-" + ids[0], card(ids[0])},
+	for _, tt := range []struct{ after, open, sel, path, video string }{
+		{"Mark seen on the Watch page", watch, "article [data-toggle] button", watch, "article"},
+		{"Mark seen next to the player", watch, toggle(ids[0]), watch + "#video-" + ids[0], card(ids[0])},
+		{"Mark seen on the channel page", channel, toggle(ids[0]), channel + "#video-" + ids[0], card(ids[0])},
 	} {
-		if tt.path != watch {
-			b.open("/channels/UClist00000000000000001")
-		}
-
+		b.open(tt.open)
 		b.followTo(tt.sel, tt.path)
 
 		if !b.has(tt.video + "[data-seen]") {
@@ -828,6 +825,7 @@ func TestBrowserWidths(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	addVideos(t, srv, "UClist00000000000000001", strings.Repeat("Long name ", 8), store.Followed, 1200)
+	long := addVideos(t, srv, "UCword00000000000000001", strings.Repeat("Longname", 7), store.Subscribed, 2)
 	addVideos(t, srv, "UCmany00000000000000001", "Many", store.Subscribed, 120)
 	markSeen(t, srv, newestVideo)
 
@@ -836,7 +834,7 @@ func TestBrowserWidths(t *testing.T) {
 		width, height int64
 		touch         bool
 	}{
-		{320, 844, true}, {360, 844, true}, {390, 844, true}, {844, 390, true}, {768, 900, false}, {1440, 900, false},
+		{320, 844, true}, {360, 844, true}, {390, 844, true}, {844, 390, true}, {640, 900, false}, {768, 900, false}, {1440, 900, false},
 	} {
 		width := size.width
 		if size.touch {
@@ -852,12 +850,17 @@ func TestBrowserWidths(t *testing.T) {
 			{"/channels", "channels"},
 			{"/channels/UClist00000000000000001", "channel"},
 			{"/watch/" + newVideos[1], "watch"},
+			{"/watch/" + long[0], "watch-long-name"},
 		} {
 			b.open(tt.path)
 			b.screenshot(fmt.Sprintf("%d-%s", width, tt.name))
 
 			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
 				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, width)
+			}
+
+			if cut := eval[int](b, `[...document.querySelectorAll(".side time")].filter(e => e.parentElement.scrollWidth > e.parentElement.clientWidth).length`); cut > 0 {
+				t.Errorf("%s at %d pixels wide cuts off the dates of %d videos", tt.path, width, cut)
 			}
 
 			if !size.touch {
