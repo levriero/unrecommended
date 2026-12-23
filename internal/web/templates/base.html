@@ -37,15 +37,21 @@
 <div class="card" data-video-card>
 	<form method="post" action="/videos/{{.ID}}/open">
 		<button class="open" data-video-open>
-			<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-			{{if .Seen}}
-				<span class="seen">Seen</span>
-			{{end}}
+			<span class="thumb">
+				<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+				{{if .Seen}}
+					<span class="seen">Seen</span>
+				{{end}}
+				{{if .Length}}
+					<span class="length">{{duration .Length}}</span>
+				{{end}}
+			</span>
 			<span class="title">{{.Title}}</span>
 		</button>
 	</form>
 	<div class="footer">
 		<span class="meta">
+			{{template "picture" picture .ChannelPicture .ChannelName 24}}
 			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
 			<span class="published">· {{ago .Published}}</span>
 		</span>
@@ -64,6 +70,14 @@
 	{{if eq .Action "dismiss"}}<p class="dismiss-error" role="alert" data-dismiss-error></p>{{end}}
 </div>
 {{end}}
+
+{{define "picture" -}}
+{{if .URL -}}
+	<img class="picture" src="{{.URL}}" width="{{.Size}}" height="{{.Size}}" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+{{- else -}}
+	<svg class="picture" width="{{.Size}}" height="{{.Size}}" viewBox="0 0 40 40" aria-hidden="true"><text x="20" y="20">{{.Initial}}</text></svg>
+{{- end}}
+{{- end}}
 
 {{define "dismiss-script" -}}
 <script type="module" src="{{static "dismiss.js"}}"></script>

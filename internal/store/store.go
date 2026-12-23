@@ -60,6 +60,10 @@ type Channel struct {
 	Name string
 	Tier Tier
 
+	// Picture is the address of the channel's picture, or empty if
+	// RecordDetails hasn't recorded one.
+	Picture string
+
 	// LastSuccess is when the channel's feed was last fetched successfully,
 	// counting the fetch that added the channel.
 	LastSuccess time.Time
@@ -75,11 +79,16 @@ type Channel struct {
 
 // A Video is a video from a channel's feed.
 type Video struct {
-	ID          string
-	Title       string
-	ChannelID   string
-	ChannelName string
-	Published   time.Time
+	ID             string
+	Title          string
+	ChannelID      string
+	ChannelName    string
+	Published      time.Time
+	ChannelPicture string
+
+	// Length is how long the video is, or 0 if RecordDetails hasn't recorded
+	// it.
+	Length time.Duration
 
 	// SeenAt is when the video was marked seen, or the zero time if it is
 	// unseen.
@@ -372,6 +381,62 @@ func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error)
 	return nil
 }
 
+// NeedsDetails reports whether the channel with the given ID has no picture,
+// or has a video in its latest successful fetch with no length.
+func (s *Store) NeedsDetails(ctx context.Context, id string) (bool, error) {
+	var needs bool
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT c.picture = '' OR EXISTS (
+			SELECT 1 FROM video WHERE channel_id = c.id AND in_feed = 1 AND length_seconds IS NULL
+		)
+		FROM channel c WHERE c.id = ?`, id).Scan(&needs)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("store: needs details of %s: %w", id, err)
+	}
+
+	return needs, nil
+}
+
+// RecordDetails saves the channel's picture and the lengths of those of its
+// videos that the store has. It keeps the picture the store has if d has none.
+//
+// RecordDetails returns an error wrapping ErrNotFound if the store doesn't have
+// the channel.
+func (s *Store) RecordDetails(ctx context.Context, d *feed.Details) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		err := execOne(ctx, tx,
+			"UPDATE channel SET picture = coalesce(nullif(?, ''), picture) WHERE id = ?",
+			d.Picture, d.ChannelID)
+		if err != nil {
+			return err
+		}
+
+		stmt, err := tx.PrepareContext(ctx, "UPDATE video SET length_seconds = ? WHERE id = ? AND channel_id = ?")
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+
+		for id, length := range d.Lengths {
+			if _, err := stmt.ExecContext(ctx, int64(length/time.Second), id, d.ChannelID); err != nil {
+				return fmt.Errorf("video %s: %w", id, err)
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("store: record details of %s: %w", d.ChannelID, err)
+	}
+
+	return nil
+}
+
 // Video returns the video with the given ID, seen or not.
 func (s *Store) Video(ctx context.Context, id string) (Video, error) {
 	videos, err := s.videos(ctx, "WHERE v.id = ?", id)
@@ -601,7 +666,7 @@ func execOne(ctx context.Context, q querier, query string, args ...any) error {
 	return nil
 }
 
-const channelColumns = "id, name, tier, last_success_at, last_error, failing_since"
+const channelColumns = "id, name, tier, last_success_at, last_error, failing_since, picture"
 
 func channel(ctx context.Context, q querier, id string) (Channel, error) {
 	c, err := scanChannel(q.QueryRowContext(ctx, "SELECT "+channelColumns+" FROM channel WHERE id = ?", id))
@@ -619,7 +684,7 @@ func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 		lastError    sql.Null[string]
 		failingSince sql.Null[int64]
 	)
-	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince); err != nil {
+	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince, &c.Picture); err != nil {
 		return Channel{}, err
 	}
 
@@ -657,7 +722,7 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
 	//nolint:gosec // every caller passes literal SQL and puts values in args
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT v.id, v.title, v.channel_id, c.name, v.published_at, v.seen_at, v.seen_by IS ?
+		SELECT v.id, v.title, v.channel_id, c.name, c.picture, v.published_at, v.length_seconds, v.seen_at, v.seen_by IS ?
 		FROM video v JOIN channel c ON c.id = v.channel_id
 		`+clause, append([]any{seenByApp}, args...)...)
 	if err != nil {
@@ -671,13 +736,16 @@ func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video
 		var (
 			v         Video
 			published int64
+			length    sql.Null[int64]
 			seenAt    sql.Null[int64]
 		)
-		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &published, &seenAt, &v.SeenByStore); err != nil {
+		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &v.ChannelPicture, &published, &length, &seenAt, &v.SeenByStore); err != nil {
 			return nil, err
 		}
 
 		v.Published = fromMillis(published)
+		v.Length = time.Duration(length.V) * time.Second
+
 		if seenAt.Valid {
 			v.SeenAt = fromMillis(seenAt.V)
 		}

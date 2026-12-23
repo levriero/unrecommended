@@ -1,5 +1,5 @@
 {{template "head" (page .Channel.Name "/channels")}}
-<h2>{{.Channel.Name}}</h2>
+<h2 class="who">{{template "picture" picture .Channel.Picture .Channel.Name 48}}{{.Channel.Name}}</h2>
 <p class="meta">
 	{{.Channel.Tier}} · refreshed {{ago .Channel.LastSuccess}} ·
 	<a href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube ↗</a>

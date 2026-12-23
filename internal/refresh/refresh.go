@@ -36,8 +36,10 @@ type Refresher struct {
 // it and Run skips any that would have started in the meantime.
 //
 // A refresh fetches the channels one at a time and records each result with
-// Store.RecordFetch or Store.RecordFetchError. When ctx is done, Run stops
-// without recording the fetch in progress.
+// Store.RecordFetch or Store.RecordFetchError. It then fetches the channel's
+// details if Store.NeedsDetails asks for them. A failure to fetch those is
+// logged and doesn't count as a failed fetch of the channel. When ctx is done,
+// Run stops without recording the fetch in progress.
 func (r *Refresher) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
@@ -97,9 +99,40 @@ func (r *Refresher) refresh(ctx context.Context) {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			r.logger().Error("refresh: recording fetch", "channel", c.ID, "err", err)
 		}
+
+		if err := r.refreshDetails(ctx, c.ID); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
+			r.logger().Warn("refresh: details", "channel", c.ID, "name", c.Name, "err", err)
+		}
 	}
 
 	r.logger().Info("refresh: done", "channels", len(channels), "failed", failed)
+}
+
+func (r *Refresher) refreshDetails(ctx context.Context, id string) error {
+	needs, err := r.Store.NeedsDetails(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+
+	if err != nil || !needs {
+		return err
+	}
+
+	d, err := r.Feeds.FetchDetails(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	err = r.Store.RecordDetails(ctx, d)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+
+	return err
 }
 
 func (r *Refresher) cleanup(ctx context.Context) {

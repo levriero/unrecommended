@@ -40,7 +40,9 @@ var staticVersions = hashStatic()
 var staticFiles = http.FileServerFS(staticFS)
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"ago": func(t time.Time) string { return ago(t, time.Now()) },
+	"ago":      func(t time.Time) string { return ago(t, time.Now()) },
+	"duration": duration,
+	"picture":  newPicture,
 	"page": func(title, path string) any {
 		return struct{ Title, Path string }{title, path}
 	},
@@ -417,7 +419,20 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.addDetails(r.Context(), c.ID); err != nil {
+		s.logger().Warn("adding channel: details", "channel", c.ID, "name", c.Name, "err", err)
+	}
+
 	http.Redirect(w, r, "/channels?added="+url.QueryEscape(c.ID), http.StatusSeeOther)
+}
+
+func (s *Server) addDetails(ctx context.Context, id string) error {
+	d, err := s.Feeds.FetchDetails(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	return s.Store.RecordDetails(ctx, d)
 }
 
 func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
@@ -464,8 +479,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	w.Write(b.Bytes())
 }
 
+func (s *Server) logger() *slog.Logger {
+	return cmp.Or(s.Logger, slog.Default())
+}
+
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
-	cmp.Or(s.Logger, slog.Default()).Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.logger().Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
