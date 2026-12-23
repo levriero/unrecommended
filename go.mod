@@ -1,6 +1,6 @@
 module github.com/levriero/unrecommended
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/chromedp/chromedp v0.21.1

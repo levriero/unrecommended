@@ -86,8 +86,8 @@ type Video struct {
 	SeenAt time.Time
 
 	// SeenByStore reports whether the store marked the video seen itself, as
-	// AddChannel and SetTier do, instead of MarkSeen or Dismiss. Such a video
-	// can't be dismissed or marked unseen.
+	// AddChannel, SetTier and RecordFetch do, instead of MarkSeen or Dismiss.
+	// Such a video can't be dismissed or marked unseen.
 	SeenByStore bool
 }
 
@@ -302,16 +302,30 @@ func (s *Store) RemoveChannel(ctx context.Context, id string) error {
 
 // RecordFetch saves a successful fetch of a channel's feed as the channel's
 // latest, and clears the channel's error. It adds the videos in f that the
-// store doesn't have as unseen, and updates the titles of the others without
-// changing whether they are seen. It doesn't change the channel's name.
+// store doesn't have, and updates the titles of the others without changing
+// whether they are seen. It doesn't change the channel's name.
+//
+// RecordFetch adds a video as unseen, or as seen if it was published before
+// every video in the previous successful fetch, as happens when the channel
+// deletes or hides a later one.
 //
 // RecordFetch returns an error wrapping ErrNotFound if the store doesn't have
 // the channel, for example because it was removed during the fetch.
 func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
+	now := time.Now()
+
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		err := execOne(ctx, tx,
 			"UPDATE channel SET last_success_at = ?, last_error = NULL, failing_since = NULL WHERE id = ?",
-			time.Now().UnixMilli(), f.ChannelID)
+			now.UnixMilli(), f.ChannelID)
+		if err != nil {
+			return err
+		}
+
+		var oldest sql.Null[int64]
+
+		err = tx.QueryRowContext(ctx,
+			"SELECT min(published_at) FROM video WHERE channel_id = ? AND in_feed = 1", f.ChannelID).Scan(&oldest)
 		if err != nil {
 			return err
 		}
@@ -320,7 +334,21 @@ func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
 			return err
 		}
 
-		return putVideos(ctx, tx, f.ChannelID, f.Videos, sql.Null[int64]{})
+		var newer, older []feed.Video
+
+		for _, v := range f.Videos {
+			if oldest.Valid && v.Published.UnixMilli() < oldest.V {
+				older = append(older, v)
+			} else {
+				newer = append(newer, v)
+			}
+		}
+
+		if err := putVideos(ctx, tx, f.ChannelID, newer, sql.Null[int64]{}); err != nil {
+			return err
+		}
+
+		return putVideos(ctx, tx, f.ChannelID, older, sql.Null[int64]{V: now.UnixMilli(), Valid: true})
 	})
 	if err != nil {
 		return fmt.Errorf("store: record fetch of %s: %w", f.ChannelID, err)
@@ -400,7 +428,7 @@ func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
 }
 
 // RecentlySeen returns the videos marked seen by MarkSeen or Dismiss, most
-// recently seen first. It omits videos that AddChannel or SetTier marked seen.
+// recently seen first. It omits videos that the store marked seen itself.
 func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
 	videos, err := s.videos(ctx, "WHERE v.seen_by = ? ORDER BY v.seen_at DESC, v.id", seenByUser)
 	if err != nil {

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.3
+
+- Older videos no longer appear as new when a channel deletes or hides a recent one.
+- Build with Go 1.27.5, which fixes security vulnerabilities in Go's standard library.
+
 ## v0.1.2
 
 - Publish releases as `ghcr.io/levriero/unrecommended:<version>`.

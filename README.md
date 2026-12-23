@@ -16,7 +16,7 @@ Open <http://localhost:8080>. The [Compose file](compose.yaml) keeps the databas
 
 ## Running it with Go
 
-You'll need Go 1.27.3 or later. From a clone of the repository:
+You'll need Go 1.27.5 or later. From a clone of the repository:
 
 ```sh
 go run ./cmd/unrecommended
