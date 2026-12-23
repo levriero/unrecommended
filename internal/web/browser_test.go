@@ -414,6 +414,9 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 	sel := toggle(ids[8])
 	before := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).scrollIntoView({block: "center"}); scrollY`, sel))
 
+	icon := fmt.Sprintf(`getComputedStyle(document.querySelector(%q)).fill`, sel+" circle")
+	unseenIcon := eval[string](b, icon)
+
 	check := func(after string, seen bool, label, count string) {
 		t.Helper()
 		b.wait(fmt.Sprintf(`document.querySelector(%q).hasAttribute("data-seen") === %t`, card(ids[8]), seen))
@@ -429,6 +432,10 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 
 		if got, want := eval[string](b, fmt.Sprintf("document.querySelector(%q).textContent", sel)), label+": List video 8"; got != want {
 			t.Errorf("%s names the button %q, want %q", after, got, want)
+		}
+
+		if filled := eval[string](b, icon) != unseenIcon; filled != seen {
+			t.Errorf("%s leaves the button's icon filled: %t, want %t", after, filled, seen)
 		}
 
 		if got := b.text(`[data-count="followed"]`); got != count {
@@ -825,16 +832,22 @@ func TestBrowserWidths(t *testing.T) {
 	markSeen(t, srv, newestVideo)
 
 	b := newBrowser(t, srv)
-	for _, width := range []int64{320, 360, 390, 768, 1440} {
-		if width < 600 {
-			b.resize(width, 844, chromedp.EmulateTouch)
+	for _, size := range []struct {
+		width, height int64
+		touch         bool
+	}{
+		{320, 844, true}, {360, 844, true}, {390, 844, true}, {844, 390, true}, {768, 900, false}, {1440, 900, false},
+	} {
+		width := size.width
+		if size.touch {
+			b.resize(width, size.height, chromedp.EmulateTouch)
 		} else {
-			b.resize(width, 900)
+			b.resize(width, size.height)
 		}
 
 		for _, tt := range []struct{ path, name string }{
 			{"/", "subscribed"},
-			{"/followed?p=2", "followed"},
+			{"/followed?p=20", "followed"},
 			{"/history", "history"},
 			{"/channels", "channels"},
 			{"/channels/UClist00000000000000001", "channel"},
@@ -847,7 +860,7 @@ func TestBrowserWidths(t *testing.T) {
 				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, width)
 			}
 
-			if width >= 600 {
+			if !size.touch {
 				continue
 			}
 
