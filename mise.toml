@@ -1,6 +1,6 @@
 [tools]
 actionlint = "1.7.12"
-go = "1.27.3"
+go = "1.27.5"
 golangci-lint = "2.15.0"
 just = "1.59.0"
 shellcheck = "0.12.0"
