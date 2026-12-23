@@ -132,7 +132,7 @@ func checkFollowed(t *testing.T, s *store.Store, want ...string) {
 func checkHistory(t *testing.T, s *store.Store, want ...string) {
 	t.Helper()
 
-	p, err := s.History(t.Context(), 1, 100)
+	p, err := s.History(t.Context(), 1, 100, store.Place{})
 	if err != nil {
 		t.Fatalf("History() error = %v", err)
 	}
@@ -695,6 +695,80 @@ func TestUnseenPages(t *testing.T) {
 		if p.Number != 1 {
 			t.Errorf("Unseen before the first page has Number %d, want 1", p.Number)
 		}
+	})
+}
+
+func TestHistoryPages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+
+		names := []string{"v1", "v2", "v3", "v4", "v5", "v6", "v7"}
+		videos := []feed.Video{video("new", day)}
+
+		for _, name := range names {
+			videos = append(videos, video(name, day))
+		}
+
+		recordFetch(t, s, newFeed(chanA, "A", videos...))
+
+		for _, name := range slices.Backward(names) {
+			markSeen(t, s, name)
+			time.Sleep(time.Minute)
+		}
+
+		list := func(n int, from store.Place, pages int, want ...string) (first, last store.Place) {
+			t.Helper()
+
+			p, err := s.History(t.Context(), n, 2, from)
+			if err != nil {
+				t.Fatalf("History(page %d) error = %v", n, err)
+			}
+
+			checkVideos(t, fmt.Sprintf("page %d", n), p.Videos, want...)
+
+			if p.Number != n || p.Pages != pages {
+				t.Errorf("History page %d is page %d of %d, want %d of %d", n, p.Number, p.Pages, n, pages)
+			}
+
+			a, z := p.Videos[0], p.Videos[len(p.Videos)-1]
+
+			return store.Place{SeenAt: a.SeenAt, ID: a.ID, Before: true}, store.Place{SeenAt: z.SeenAt, ID: z.ID}
+		}
+
+		markUnseen := func(id string) {
+			t.Helper()
+
+			if err := s.MarkUnseen(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		_, last := list(1, store.Place{}, 4, "v1", "v2")
+
+		markUnseen("v1")
+		markSeen(t, s, "v2")
+		markSeen(t, s, "new")
+
+		_, last = list(2, last, 4, "v3", "v4")
+		first, end := list(3, last, 4, "v5", "v6")
+
+		markUnseen("v5")
+		markUnseen("v6")
+
+		first, _ = list(2, first, 3, "v3", "v4")
+		list(1, first, 3, "new", "v2")
+		list(4, end, 4, "v7")
+
+		markUnseen("v7")
+		time.Sleep(time.Minute)
+
+		for _, id := range []string{"v5", "v6"} {
+			markSeen(t, s, id)
+		}
+
+		list(1, first, 2, "v5", "v6", "new", "v2")
+		list(3, end, 3, "v3", "v4")
 	})
 }
 

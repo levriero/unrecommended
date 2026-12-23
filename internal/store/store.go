@@ -447,16 +447,84 @@ func (s *Store) ChannelVideos(ctx context.Context, id string, n, size int) (Page
 	return p, nil
 }
 
+// A Place is a place in History, next to a video.
+type Place struct {
+	// SeenAt and ID are the video's when it was listed. It can have left
+	// History since, or moved within it.
+	SeenAt time.Time
+	ID     string
+
+	// Before means the place before the video, instead of the one after it.
+	Before bool
+}
+
 // History returns page n of the videos marked seen by MarkSeen, most recently
 // seen first, with up to size videos on each page. It omits videos that the
 // store marked seen itself.
-func (s *Store) History(ctx context.Context, n, size int) (Page, error) {
-	p, err := s.page(ctx, "v.seen_by = ?", "ORDER BY v.seen_at DESC, v.id", n, size, seenByUser)
+//
+// If from isn't the zero Place, the page starts or ends there, whatever n is,
+// so that turning a page doesn't skip videos when others have left the list or
+// joined it. Page 1 always starts with the latest video, so it can then hold up
+// to twice size videos.
+func (s *Store) History(ctx context.Context, n, size int, from Place) (Page, error) {
+	p, err := s.history(ctx, n, size, from)
 	if err != nil {
 		return Page{}, fmt.Errorf("store: history: %w", err)
 	}
 
 	return p, nil
+}
+
+func (s *Store) history(ctx context.Context, n, size int, from Place) (Page, error) {
+	const (
+		where  = "v.seen_by = ?"
+		order  = "ORDER BY v.seen_at DESC, v.id"
+		before = where + " AND (v.seen_at > ? OR (v.seen_at = ? AND v.id < ?))"
+		upTo   = where + " AND (v.seen_at > ? OR (v.seen_at = ? AND v.id <= ?))"
+	)
+
+	if from == (Place{}) {
+		return s.page(ctx, where, order, n, size, seenByUser)
+	}
+
+	total, err := s.count(ctx, where, seenByUser)
+	if err != nil {
+		return Page{}, err
+	}
+
+	preceding := upTo
+	if from.Before {
+		preceding = before
+	}
+
+	at := from.SeenAt.UnixMilli()
+
+	offset, err := s.count(ctx, preceding, seenByUser, at, at, from.ID)
+	if err != nil {
+		return Page{}, err
+	}
+
+	if !from.Before && offset >= total {
+		return s.page(ctx, where, order, n, size, seenByUser)
+	}
+
+	p := Page{Number: max(n, 1), Total: total}
+
+	limit := size
+	if from.Before {
+		if p.Number == 1 {
+			limit = min(max(offset, size), 2*size)
+			offset = 0
+		} else {
+			offset = max(offset-size, 0)
+		}
+	}
+
+	p.Videos, err = s.videos(ctx, "WHERE "+where+" "+order+" LIMIT ? OFFSET ?", seenByUser, limit, offset)
+	left := max(total-offset-len(p.Videos), 0)
+	p.Pages = p.Number + (left+size-1)/size
+
+	return p, err
 }
 
 // MarkSeen sets the seen time of the video with the given ID to now, even if

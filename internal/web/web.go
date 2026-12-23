@@ -201,14 +201,30 @@ func (s *Server) unseen(tier store.Tier) http.HandlerFunc {
 	}
 }
 
+func historyPlace(r *http.Request) store.Place {
+	at, before := r.FormValue("before"), true
+	if at == "" {
+		at, before = r.FormValue("after"), false
+	}
+
+	seenAt, id, _ := strings.Cut(at, ".")
+
+	ms, err := strconv.ParseInt(seenAt, 10, 64)
+	if err != nil {
+		return store.Place{}
+	}
+
+	return store.Place{SeenAt: time.UnixMilli(ms), ID: id, Before: before}
+}
+
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Store.History(r.Context(), pageNumber(r), pageSize)
+	p, err := s.Store.History(r.Context(), pageNumber(r), pageSize, historyPlace(r))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	l := newList(p, "/history", nil)
+	l := newHistoryList(p)
 	l.Empty = "Videos you watch or mark as seen appear here."
 	l.History = true
 
