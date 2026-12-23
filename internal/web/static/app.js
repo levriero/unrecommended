@@ -4,6 +4,7 @@ document.addEventListener("submit", (event) => {
 	if (form.matches("[data-toggle]")) {
 		event.preventDefault();
 		const video = form.closest("[data-video]");
+		video.dataset.clicked = "";
 		setSeen(video, !("seen" in video.dataset));
 	}
 });
@@ -14,8 +15,10 @@ window.addEventListener("pageshow", (event) => {
 	if (event.persisted && !unsent) location.reload();
 });
 
-const watched = document.querySelector("[data-watch]");
-if (watched && performance.getEntriesByType("navigation")[0]?.type === "navigate") setSeen(watched, true);
+document.addEventListener("DOMContentLoaded", () => {
+	const watched = document.querySelector("[data-watch]:not([data-clicked])");
+	if (watched && performance.getEntriesByType("navigation")[0]?.type === "navigate") setSeen(watched, true);
+});
 
 hideAddedFromAddress();
 
