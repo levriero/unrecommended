@@ -31,7 +31,7 @@ const (
 func serveFeeds(t *testing.T) (string, *requestCounts) {
 	t.Helper()
 
-	uploads, err := os.ReadFile("testdata/uploads.xml")
+	uploads, err := os.ReadFile("../feed/testdata/uploads.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 		}
 	})
 
-	uploads, err := os.ReadFile("testdata/uploads.xml")
+	uploads, err := os.ReadFile("../feed/testdata/uploads.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
