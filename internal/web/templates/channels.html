@@ -1,4 +1,5 @@
 {{define "main" -}}
+{{with .Content}}
 <header class="head">
 	<div>
 		<h1>Channels</h1>
@@ -46,5 +47,6 @@
 			<p class="none">No channels here yet.</p>
 		{{end}}
 	</section>
+{{end}}
 {{end}}
 {{end}}

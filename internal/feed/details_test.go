@@ -50,16 +50,19 @@ func TestFetchDetails(t *testing.T) {
 	}
 }
 
-func TestParseDetailsLeavesOutVideosWithoutLength(t *testing.T) {
+func TestFetchDetailsLeavesOutVideosWithoutLength(t *testing.T) {
 	page := strings.Replace(string(readTestdata(t, "videos.html")), `"12:53"`, `"LIVE"`, 1)
 
-	d, err := feed.ParseDetails(strings.NewReader(page))
+	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(page)) })
+	c := &feed.Client{ChannelEndpoint: srv.URL}
+
+	d, err := c.FetchDetails(t.Context(), channelID)
 	if err != nil {
-		t.Fatalf("ParseDetails() error = %v", err)
+		t.Fatalf("FetchDetails() error = %v", err)
 	}
 
 	if got, ok := d.Lengths["1BL7yrV1BBQ"]; ok || len(d.Lengths) != 14 {
-		t.Errorf("ParseDetails() gives a live stream the length %v among %d lengths, want it left out of 14", got, len(d.Lengths))
+		t.Errorf("FetchDetails() gives a live stream the length %v among %d lengths, want it left out of 14", got, len(d.Lengths))
 	}
 }
 

@@ -28,6 +28,7 @@
 <main>
 {{template "main" .}}
 </main>
+{{if .Notice.Text}}
 {{with .Notice}}
 	<div class="toast" role="status">
 		<p>{{.Text}}</p>
@@ -40,6 +41,7 @@
 			</form>
 		{{end}}
 	</div>
+{{end}}
 {{end}}
 </body>
 </html>

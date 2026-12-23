@@ -176,7 +176,7 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen 
 	now := time.Now()
 
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		existing, err := channel(ctx, tx, f.ChannelID, "removed_at IS NULL")
+		existing, err := channel(ctx, tx, f.ChannelID)
 		if err == nil {
 			return &DuplicateChannelError{Channel: existing}
 		}
@@ -216,7 +216,7 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen 
 
 // Channel returns the channel with the given ID.
 func (s *Store) Channel(ctx context.Context, id string) (Channel, error) {
-	c, err := channel(ctx, s.db, id, "removed_at IS NULL")
+	c, err := channel(ctx, s.db, id)
 	if err != nil {
 		return Channel{}, fmt.Errorf("store: channel %s: %w", id, err)
 	}
@@ -292,7 +292,8 @@ func (s *Store) RestoreChannel(ctx context.Context, id string) error {
 // RemovedChannel returns the channel with the given ID if RestoreChannel can
 // bring it back.
 func (s *Store) RemovedChannel(ctx context.Context, id string) (Channel, error) {
-	c, err := channel(ctx, s.db, id, "removed_at IS NOT NULL")
+	c, err := scanChannel(s.db.QueryRowContext(ctx,
+		"SELECT "+channelColumns+" FROM channel WHERE id = ? AND removed_at IS NOT NULL", id))
 	if err != nil {
 		return Channel{}, fmt.Errorf("store: removed channel %s: %w", id, err)
 	}
@@ -430,7 +431,7 @@ func (s *Store) RecordDetails(ctx context.Context, d *feed.Details) error {
 
 // Video returns the video with the given ID, seen or not.
 func (s *Store) Video(ctx context.Context, id string) (Video, error) {
-	videos, err := s.videos(ctx, "v.id = ?", "", id)
+	videos, err := s.videos(ctx, "WHERE v.id = ?", id)
 	if err == nil && len(videos) == 0 {
 		err = ErrNotFound
 	}
@@ -588,13 +589,9 @@ func execOne(ctx context.Context, q querier, query string, args ...any) error {
 const channelColumns = `id, name, tier, last_success_at, last_error, failing_since, picture,
 	(SELECT count(*) FROM video WHERE channel_id = channel.id AND seen_at IS NULL)`
 
-func channel(ctx context.Context, q querier, id, state string) (Channel, error) {
-	c, err := scanChannel(q.QueryRowContext(ctx, "SELECT "+channelColumns+" FROM channel WHERE id = ? AND "+state, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Channel{}, ErrNotFound
-	}
-
-	return c, err
+func channel(ctx context.Context, q querier, id string) (Channel, error) {
+	return scanChannel(q.QueryRowContext(ctx,
+		"SELECT "+channelColumns+" FROM channel WHERE id = ? AND removed_at IS NULL", id))
 }
 
 func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
@@ -604,7 +601,13 @@ func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 		lastError    sql.Null[string]
 		failingSince sql.Null[int64]
 	)
-	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince, &c.Picture, &c.Unseen); err != nil {
+
+	err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince, &c.Picture, &c.Unseen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Channel{}, ErrNotFound
+	}
+
+	if err != nil {
 		return Channel{}, err
 	}
 
@@ -660,16 +663,16 @@ func (s *Store) page(ctx context.Context, where, order string, n, size int, args
 
 	p := Page{Total: total, Pages: max((total+size-1)/size, 1)}
 	p.Number = min(max(n, 1), p.Pages)
-	p.Videos, err = s.videos(ctx, where, order+" LIMIT ? OFFSET ?", append(args, size, (p.Number-1)*size)...)
+	p.Videos, err = s.videos(ctx, "WHERE "+where+" "+order+" LIMIT ? OFFSET ?", append(args, size, (p.Number-1)*size)...)
 
 	return p, err
 }
 
-func (s *Store) videos(ctx context.Context, where, order string, args ...any) ([]Video, error) {
+func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {
 	//nolint:gosec // every caller passes literal SQL and puts values in args
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT v.id, v.title, v.channel_id, c.name, c.picture, v.published_at, v.length_seconds, v.seen_at
-		`+videoTables+" WHERE "+where+" "+order, args...)
+		`+videoTables+" "+clause, args...)
 	if err != nil {
 		return nil, err
 	}

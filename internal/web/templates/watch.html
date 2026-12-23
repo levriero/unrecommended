@@ -1,4 +1,5 @@
 {{define "main" -}}
+{{with .Content}}
 <div class="watch">
 	<article data-video data-watch{{if .Video.Seen}} data-seen{{end}}>
 		<iframe src="https://www.youtube-nocookie.com/embed/{{.Video.ID}}" title="{{.Video.Title}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
@@ -8,7 +9,10 @@
 				{{template "picture" picture .Video.ChannelPicture .Video.ChannelName 40}}
 				<span><strong>{{.Video.ChannelName}}</strong><small>{{day .Video.Published}}</small></span>
 			</a>
-			{{template "toggle" .Video}}
+			<form method="post" action="/videos/{{.Video.ID}}/{{if .Video.Seen}}unseen{{else}}seen{{end}}" data-toggle>
+				<input type="hidden" name="return" value="{{$.Path}}">
+				<button class="btn">{{template "icon-seen"}}<span data-label>{{if .Video.Seen}}Mark unseen{{else}}Mark seen{{end}}</span></button>
+			</form>
 			<a class="btn" href="https://www.youtube.com/watch?v={{.Video.ID}}">Open on YouTube</a>
 		</div>
 	</article>
@@ -25,4 +29,5 @@
 		{{end}}
 	</aside>
 </div>
+{{end}}
 {{end}}

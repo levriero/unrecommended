@@ -59,11 +59,7 @@
 {{define "toggle" -}}
 <form method="post" action="/videos/{{.ID}}/{{if .Seen}}unseen{{else}}seen{{end}}" data-toggle>
 	<input type="hidden" name="return" value="{{.Return}}">
-	{{if .Wide}}
-		<button class="btn">{{template "icon-seen"}}<span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span></button>
-	{{else}}
-		<button class="mark" title="{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}">{{template "icon-seen"}}<span class="hidden"><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span>: {{.Title}}</span></button>
-	{{end}}
+	<button class="mark" title="{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}">{{template "icon-seen"}}<span class="hidden"><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span>: {{.Title}}</span></button>
 </form>
 {{end}}
 

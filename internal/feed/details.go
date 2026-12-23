@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -53,7 +52,13 @@ type initialData struct {
 				Tab struct {
 					Content struct {
 						Grid struct {
-							Items []gridItem `json:"contents"`
+							Items []struct {
+								Item struct {
+									Content struct {
+										Video pageVideo `json:"lockupViewModel"`
+									} `json:"content"`
+								} `json:"richItemRenderer"`
+							} `json:"contents"`
 						} `json:"richGridRenderer"`
 					} `json:"content"`
 				} `json:"tabRenderer"`
@@ -62,31 +67,25 @@ type initialData struct {
 	} `json:"contents"`
 }
 
-type gridItem struct {
-	Item struct {
-		Content struct {
-			Video struct {
-				ID    string `json:"contentId"`
-				Image struct {
-					Thumbnail struct {
-						Overlays []struct {
-							Bottom struct {
-								Badges []struct {
-									Badge struct {
-										Text string `json:"text"`
-									} `json:"thumbnailBadgeViewModel"`
-								} `json:"badges"`
-							} `json:"thumbnailBottomOverlayViewModel"`
-						} `json:"overlays"`
-					} `json:"thumbnailViewModel"`
-				} `json:"contentImage"`
-			} `json:"lockupViewModel"`
-		} `json:"content"`
-	} `json:"richItemRenderer"`
+type pageVideo struct {
+	ID    string `json:"contentId"`
+	Image struct {
+		Thumbnail struct {
+			Overlays []struct {
+				Bottom struct {
+					Badges []struct {
+						Badge struct {
+							Text string `json:"text"`
+						} `json:"thumbnailBadgeViewModel"`
+					} `json:"badges"`
+				} `json:"thumbnailBottomOverlayViewModel"`
+			} `json:"overlays"`
+		} `json:"thumbnailViewModel"`
+	} `json:"contentImage"`
 }
 
-func (g *gridItem) length() (time.Duration, bool) {
-	for _, o := range g.Item.Content.Video.Image.Thumbnail.Overlays {
+func (v *pageVideo) length() (time.Duration, bool) {
+	for _, o := range v.Image.Thumbnail.Overlays {
 		for _, b := range o.Bottom.Badges {
 			if d, ok := parseLength(b.Badge.Text); ok {
 				return d, true
@@ -99,28 +98,20 @@ func (g *gridItem) length() (time.Duration, bool) {
 
 var pictureSize = regexp.MustCompile(`=s\d+-`)
 
-// ParseDetails reads the page of a channel's videos from r. It returns an
-// error if the page doesn't hold the data that YouTube's own script builds the
-// page from, or if that data names no channel.
-func ParseDetails(r io.Reader) (*Details, error) {
-	page, err := io.ReadAll(r)
-	if err != nil {
-		return nil, fmt.Errorf("feed: parse details: %w", err)
-	}
-
+func parseDetails(page []byte) (*Details, error) {
 	_, script, ok := bytes.Cut(page, []byte("var ytInitialData = "))
 	if !ok {
-		return nil, errors.New("feed: parse details: page has no ytInitialData")
+		return nil, errors.New("page has no ytInitialData")
 	}
 
 	var data initialData
 	if err := json.NewDecoder(bytes.NewReader(script)).Decode(&data); err != nil {
-		return nil, fmt.Errorf("feed: parse details: %w", err)
+		return nil, fmt.Errorf("parsing ytInitialData: %w", err)
 	}
 
 	d := &Details{ChannelID: data.Metadata.Channel.ID, Lengths: make(map[string]time.Duration)}
 	if d.ChannelID == "" {
-		return nil, errors.New("feed: parse details: no channel ID")
+		return nil, errors.New("ytInitialData names no channel")
 	}
 
 	if t := data.Metadata.Channel.Avatar.Thumbnails; len(t) > 0 {
@@ -130,8 +121,9 @@ func ParseDetails(r io.Reader) (*Details, error) {
 
 	for _, t := range data.Contents.Browse.Tabs {
 		for _, item := range t.Tab.Content.Grid.Items {
-			if length, ok := item.length(); ok {
-				d.Lengths[item.Item.Content.Video.ID] = length
+			v := item.Item.Content.Video
+			if length, ok := v.length(); ok {
+				d.Lengths[v.ID] = length
 			}
 		}
 	}
@@ -191,7 +183,7 @@ func (c *Client) FetchDetails(ctx context.Context, channelID string) (*Details, 
 		return nil, fmt.Errorf("feed: fetch details of %s: %w", channelID, err)
 	}
 
-	d, err := ParseDetails(bytes.NewReader(body))
+	d, err := parseDetails(body)
 	if err != nil {
 		return nil, fmt.Errorf("feed: fetch details of %s: %w", channelID, err)
 	}

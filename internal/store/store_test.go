@@ -92,28 +92,23 @@ func setTier(t *testing.T, s *store.Store, channelID string, tier store.Tier) {
 	}
 }
 
-func checkPage(t *testing.T, name string, list func() (store.Page, error), want ...string) store.Page {
+func checkVideos(t *testing.T, name string, videos []store.Video, want ...string) {
 	t.Helper()
 
-	got, err := list()
-	if err != nil {
-		t.Fatalf("%s() error = %v", name, err)
+	if got := ids(videos); !slices.Equal(got, want) {
+		t.Errorf("%s = %q, want %q", name, got, want)
 	}
-
-	if want == nil {
-		want = []string{}
-	}
-
-	if !slices.Equal(ids(got.Videos), want) {
-		t.Errorf("%s() = %q, want %q", name, ids(got.Videos), want)
-	}
-
-	return got
 }
 
 func checkUnseen(t *testing.T, s *store.Store, tier store.Tier, want ...string) {
 	t.Helper()
-	checkPage(t, "Unseen "+string(tier), func() (store.Page, error) { return s.Unseen(t.Context(), tier, time.Now(), 1, 100) }, want...)
+
+	p, err := s.Unseen(t.Context(), tier, time.Now(), 1, 100)
+	if err != nil {
+		t.Fatalf("Unseen(%s) error = %v", tier, err)
+	}
+
+	checkVideos(t, "Unseen("+string(tier)+")", p.Videos, want...)
 
 	n, err := s.UnseenCount(t.Context(), tier)
 	if err != nil {
@@ -137,7 +132,13 @@ func checkFollowed(t *testing.T, s *store.Store, want ...string) {
 
 func checkHistory(t *testing.T, s *store.Store, want ...string) {
 	t.Helper()
-	checkPage(t, "History", func() (store.Page, error) { return s.History(t.Context(), 1, 100) }, want...)
+
+	p, err := s.History(t.Context(), 1, 100)
+	if err != nil {
+		t.Fatalf("History() error = %v", err)
+	}
+
+	checkVideos(t, "History()", p.Videos, want...)
 }
 
 func checkChannel(t *testing.T, name string, got, want store.Channel) {
@@ -652,30 +653,47 @@ func TestUnseenPages(t *testing.T) {
 			video("v1", 1*day), video("v2", 2*day), video("v3", 3*day), video("v4", 4*day), video("v5", 5*day)))
 
 		opened := time.Now()
-		list := func(since time.Time, n int) func() (store.Page, error) {
-			return func() (store.Page, error) { return s.Unseen(t.Context(), store.Subscribed, since, n, 2) }
+		list := func(since time.Time, n int) store.Page {
+			t.Helper()
+
+			p, err := s.Unseen(t.Context(), store.Subscribed, since, n, 2)
+			if err != nil {
+				t.Fatalf("Unseen(page %d) error = %v", n, err)
+			}
+
+			return p
 		}
 
-		checkPage(t, "Unseen page 1", list(opened, 1), "v1", "v2")
+		checkVideos(t, "page 1", list(opened, 1).Videos, "v1", "v2")
 		time.Sleep(time.Minute)
 		markSeen(t, s, "v1")
 		markSeen(t, s, "v4")
 
-		p := checkPage(t, "Unseen page 2 after seeing a video on page 1", list(opened, 2), "v3")
+		p := list(opened, 2)
+		checkVideos(t, "page 2 after seeing a video on page 1", p.Videos, "v3")
+
 		if p.Number != 2 || p.Pages != 3 || p.Total != 5 {
 			t.Errorf("Unseen page 2 has Number %d, Pages %d, Total %d, want 2, 3, 5", p.Number, p.Pages, p.Total)
 		}
 
-		p = checkPage(t, "Unseen opened again", list(time.Now(), 1), "v2", "v3")
+		p = list(time.Now(), 1)
+		checkVideos(t, "page 1 opened again", p.Videos, "v2", "v3")
+
 		if p.Pages != 2 || p.Total != 3 {
 			t.Errorf("Unseen opened again has Pages %d, Total %d, want 2, 3", p.Pages, p.Total)
 		}
 
-		if p := checkPage(t, "Unseen past the last page", list(time.Now(), 9), "v5"); p.Number != 2 {
+		p = list(time.Now(), 9)
+		checkVideos(t, "past the last page", p.Videos, "v5")
+
+		if p.Number != 2 {
 			t.Errorf("Unseen past the last page has Number %d, want 2", p.Number)
 		}
 
-		if p := checkPage(t, "Unseen before the first page", list(time.Now(), -1), "v2", "v3"); p.Number != 1 {
+		p = list(time.Now(), -1)
+		checkVideos(t, "before the first page", p.Videos, "v2", "v3")
+
+		if p.Number != 1 {
 			t.Errorf("Unseen before the first page has Number %d, want 1", p.Number)
 		}
 	})
@@ -724,12 +742,19 @@ func TestChannelVideos(t *testing.T) {
 	recordFetch(t, s, newFeed(chanB, "B", video("other", day)))
 	markSeen(t, s, "opened")
 
-	list := func(id string, n int) func() (store.Page, error) {
-		return func() (store.Page, error) { return s.ChannelVideos(t.Context(), id, n, 3) }
+	list := func(id string, n int) []store.Video {
+		t.Helper()
+
+		p, err := s.ChannelVideos(t.Context(), id, n, 3)
+		if err != nil {
+			t.Fatalf("ChannelVideos(%s) error = %v", id, err)
+		}
+
+		return p.Videos
 	}
-	checkPage(t, "ChannelVideos", list(chanA, 1), "new", "opened", "backlog")
-	checkPage(t, "ChannelVideos page 2", list(chanA, 2), "old")
-	checkPage(t, "ChannelVideos of an unknown channel", list("UCnope", 1))
+	checkVideos(t, "ChannelVideos page 1", list(chanA, 1), "new", "opened", "backlog")
+	checkVideos(t, "ChannelVideos page 2", list(chanA, 2), "old")
+	checkVideos(t, "ChannelVideos of an unknown channel", list("UCnope", 1))
 }
 
 func TestDetails(t *testing.T) {
@@ -911,7 +936,11 @@ func TestCleanup(t *testing.T) {
 			t.Errorf("Cleanup() after more than 48 hours = %d, %v, want 1", n, err)
 		}
 
-		checkPage(t, "ChannelVideos", func() (store.Page, error) { return s.ChannelVideos(t.Context(), chanA, 1, 100) },
-			"backlog-listed", "unseen-gone", "watched-gone")
+		p, err := s.ChannelVideos(t.Context(), chanA, 1, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		checkVideos(t, "ChannelVideos", p.Videos, "backlog-listed", "unseen-gone", "watched-gone")
 	})
 }

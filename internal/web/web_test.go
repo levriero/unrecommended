@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/levriero/unrecommended/internal/channelurl"
@@ -44,6 +45,23 @@ func readFile(t *testing.T, path string) []byte {
 	}
 
 	return b
+}
+
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return s
 }
 
 func newServer(t *testing.T, dev bool) *web.Server {
@@ -78,19 +96,8 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	}))
 	t.Cleanup(resolver.Close)
 
-	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-
 	return &web.Server{
-		Store:    s,
+		Store:    openStore(t),
 		Feeds:    &feed.Client{Endpoint: feeds.URL, Attempts: 1, ChannelEndpoint: feeds.URL + "/channel/"},
 		Resolver: &channelurl.Resolver{Endpoint: resolver.URL},
 		Dev:      dev,
@@ -389,48 +396,54 @@ func TestReturnsOnlyToThisSite(t *testing.T) {
 }
 
 func TestPages(t *testing.T) {
-	srv := newServer(t, false)
-	ids := addVideos(t, srv, "UCpages0000000000000001", "Pages", store.Followed, 60)
-	next := regexp.MustCompile(`href="([^"]+)" aria-label="Next page"`)
+	synctest.Test(t, func(t *testing.T) {
+		srv := &web.Server{Store: openStore(t)}
+		ids := addVideos(t, srv, "UCpages0000000000000001", "Pages", store.Followed, 60)
+		next := regexp.MustCompile(`href="([^"]+)" aria-label="Next page"`)
 
-	first := do(t, srv, http.MethodGet, "/followed", nil).body
-	if got := listed(first); !slices.Equal(got, ids[:24]) {
-		t.Errorf("GET /followed lists %q, want the newest 24", got)
-	}
-
-	for _, id := range ids[:5] {
-		if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
-			t.Fatal(err)
+		first := do(t, srv, http.MethodGet, "/followed", nil).body
+		if got := listed(first); !slices.Equal(got, ids[:24]) {
+			t.Errorf("GET /followed lists %q, want the newest 24", got)
 		}
-	}
 
-	m := next.FindStringSubmatch(first)
-	if m == nil {
-		t.Fatalf("GET /followed doesn't link to the next page\n%s", first)
-	}
+		time.Sleep(time.Minute)
 
-	second := do(t, srv, http.MethodGet, html.UnescapeString(m[1]), nil).body
-	if got := listed(second); !slices.Equal(got, ids[24:48]) {
-		t.Errorf("after seeing videos on page 1, page 2 lists %q, want the videos that followed page 1, %q", got, ids[24:48])
-	}
-
-	if !strings.Contains(second, "Page 2 of 3") {
-		t.Errorf("page 2 doesn't say it is page 2 of 3\n%s", second)
-	}
-
-	if got := listed(do(t, srv, http.MethodGet, "/followed", nil).body); !slices.Equal(got, ids[5:29]) {
-		t.Errorf("opened again, GET /followed lists %q, want the 24 newest unseen, %q", got, ids[5:29])
-	}
-
-	for _, id := range ids[24:48] {
-		if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
-			t.Fatal(err)
+		for _, id := range ids[:5] {
+			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
 
-	if body := do(t, srv, http.MethodGet, html.UnescapeString(m[1]), nil).body; !strings.Contains(body, "everything on this page") || !next.MatchString(body) {
-		t.Errorf("a page whose videos are all seen doesn't say so and lead to the next page\n%s", body)
-	}
+		m := next.FindStringSubmatch(first)
+		if m == nil {
+			t.Fatalf("GET /followed doesn't link to the next page\n%s", first)
+		}
+
+		second := do(t, srv, http.MethodGet, html.UnescapeString(m[1]), nil).body
+		if got := listed(second); !slices.Equal(got, ids[24:48]) {
+			t.Errorf("after seeing videos on page 1, page 2 lists %q, want the videos that followed page 1, %q", got, ids[24:48])
+		}
+
+		if !strings.Contains(second, "Page 2 of 3") {
+			t.Errorf("page 2 doesn't say it is page 2 of 3\n%s", second)
+		}
+
+		time.Sleep(time.Minute)
+
+		if got := listed(do(t, srv, http.MethodGet, "/followed", nil).body); !slices.Equal(got, ids[5:29]) {
+			t.Errorf("opened again, GET /followed lists %q, want the 24 newest unseen, %q", got, ids[5:29])
+		}
+
+		for _, id := range ids[24:48] {
+			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if body := do(t, srv, http.MethodGet, html.UnescapeString(m[1]), nil).body; !strings.Contains(body, "everything on this page") || !next.MatchString(body) {
+			t.Errorf("a page whose videos are all seen doesn't say so and lead to the next page\n%s", body)
+		}
+	})
 }
 
 func setTier(t *testing.T, srv *web.Server, id string, tier store.Tier) response {

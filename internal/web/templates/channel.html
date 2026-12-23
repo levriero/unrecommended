@@ -1,4 +1,5 @@
 {{define "main" -}}
+{{with .Content}}
 <header class="who">
 	{{template "picture" picture .Channel.Picture .Channel.Name 80}}
 	<div>
@@ -6,11 +7,12 @@
 		<p>{{tier .Channel.Tier}} · Checked {{template "time" .Channel.LastSuccess}}</p>
 	</div>
 	<div class="actions">
-		{{template "channel-actions" .}}
+		{{template "channel-actions" channelActions .Channel $.Path}}
 	</div>
 </header>
 {{with .Channel.LastError}}
-	<p class="failing"><strong>Not updating since {{template "time" $.Channel.FailingSince}}.</strong> {{.}}</p>
+	<p class="failing"><strong>Not updating since {{template "time" $.Content.Channel.FailingSince}}.</strong> {{.}}</p>
 {{end}}
 {{template "videos" .List}}
+{{end}}
 {{end}}

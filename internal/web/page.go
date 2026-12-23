@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -15,25 +14,25 @@ import (
 	"github.com/levriero/unrecommended/internal/store"
 )
 
-var templates = parseTemplates()
+var sharedTemplates = template.Must(template.New("").Funcs(template.FuncMap{
+	"ago":            func(t time.Time) string { return ago(t, time.Now()) },
+	"channelActions": func(c store.Channel, returnTo string) channelActions { return channelActions{c, returnTo} },
+	"day":            func(t time.Time) string { return t.Format("2 January 2006") },
+	"duration":       duration,
+	"picture":        newPicture,
+	"static":         staticPath,
+	"tier":           tierName,
+}).ParseFS(templateFS, "templates/shared/*.html"))
 
-func parseTemplates() map[string]*template.Template {
-	shared := template.Must(template.New("").Funcs(template.FuncMap{
-		"ago":            func(t time.Time) string { return ago(t, time.Now()) },
-		"channelActions": func(c store.Channel, path string) any { return channelActions{c, path} },
-		"day":            func(t time.Time) string { return t.Format("2 January 2006") },
-		"duration":       duration,
-		"picture":        newPicture,
-		"static":         staticPath,
-		"tier":           tierName,
-	}).ParseFS(templateFS, "templates/shared/*.html"))
+var (
+	listTemplate     = parsePage("list.html")
+	watchTemplate    = parsePage("watch.html")
+	channelsTemplate = parsePage("channels.html")
+	channelTemplate  = parsePage("channel.html")
+)
 
-	pages := make(map[string]*template.Template)
-	for _, file := range []string{"list.html", "watch.html", "channels.html", "channel.html"} {
-		pages[file] = template.Must(template.Must(shared.Clone()).ParseFS(templateFS, path.Join("templates", file)))
-	}
-
-	return pages
+func parsePage(file string) *template.Template {
+	return template.Must(template.Must(sharedTemplates.Clone()).ParseFS(templateFS, "templates/"+file))
 }
 
 type page struct {
@@ -41,11 +40,11 @@ type page struct {
 	Section string
 	Path    string
 
-	Unseen unseenCounts
-	Notice *notice
-}
+	Notice  notice
+	Content any
 
-func (p *page) common() *page { return p }
+	Unseen unseenCounts
+}
 
 type unseenCounts struct {
 	Subscribed int `json:"subscribed"`
@@ -59,22 +58,12 @@ type notice struct {
 	UndoTier   store.Tier
 }
 
-type listPage struct {
-	page
-
-	List list
-}
-
 type watchPage struct {
-	page
-
-	Video card
+	Video store.Video
 	More  []card
 }
 
 type channelPage struct {
-	page
-
 	Channel store.Channel
 	List    list
 }
@@ -85,8 +74,6 @@ type channelActions struct {
 }
 
 type channelsPage struct {
-	page
-
 	Form        addForm
 	Sections    []section
 	LastChecked time.Time
@@ -118,19 +105,19 @@ type pageLink struct {
 	URL    string
 }
 
-func newList(p store.Page, path string, query url.Values) list {
+func newList(p store.Page, base string, query url.Values) list {
 	link := func(n int) string {
 		if n == 1 {
-			return path
+			return base
 		}
 
 		q := url.Values{"p": {strconv.Itoa(n)}}
 		maps.Copy(q, query)
 
-		return path + "?" + q.Encode()
+		return base + "?" + q.Encode()
 	}
 
-	l := list{Number: p.Number, Pages: p.Pages, Total: p.Total, First: path}
+	l := list{Number: p.Number, Pages: p.Pages, Total: p.Total, First: base}
 	if p.Number > 1 {
 		l.Previous = link(p.Number - 1)
 	}
@@ -191,18 +178,6 @@ type card struct {
 	Return      string
 	ShowChannel bool
 	ShowSeenAt  bool
-	Small       bool
-	Wide        bool
-}
-
-func cards(videos []store.Video, set func(i int, c *card)) []card {
-	cards := make([]card, len(videos))
-	for i, v := range videos {
-		cards[i].Video = v
-		set(i, &cards[i])
-	}
-
-	return cards
 }
 
 type picture struct {
@@ -211,9 +186,9 @@ type picture struct {
 	Size    int
 }
 
-func newPicture(url, name string, size int) picture {
+func newPicture(src, name string, size int) picture {
 	r, _ := utf8.DecodeRuneInString(name)
-	return picture{url, strings.ToUpper(string(r)), size}
+	return picture{src, strings.ToUpper(string(r)), size}
 }
 
 func staticPath(name string) (string, error) {
