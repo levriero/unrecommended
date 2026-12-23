@@ -24,9 +24,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/channelurl"
+	"github.com/levriero/unrecommended/internal/details"
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 //go:embed templates/*.html
@@ -42,7 +43,6 @@ var staticFiles = http.FileServerFS(staticFS)
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"ago":      func(t time.Time) string { return ago(t, time.Now()) },
 	"duration": duration,
-	"picture":  newPicture,
 	"page": func(title, path string) any {
 		return struct{ Title, Path string }{title, path}
 	},
@@ -66,15 +66,16 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 
 const unseenOnAdd = 3
 
-// A Server handles the app's HTTP requests. Store, Feeds and Resolver must
+// A Server handles the app's HTTP requests. Store, Feeds and YouTube must
 // be set before Handler is called.
 type Server struct {
-	Store    *store.Store
-	Feeds    *feed.Client
-	Resolver *channelurl.Resolver
+	Store   *store.Store
+	Feeds   *feed.Client
+	YouTube *youtube.Client
 
-	// Logger records errors that a request can't recover from. If it is nil,
-	// the server uses slog.Default().
+	// Logger records errors that a request can't recover from, and failures to
+	// get an added channel's picture or video lengths. If it is nil, the server
+	// uses slog.Default().
 	Logger *slog.Logger
 
 	// AllowedHosts lists host names, without ports, that the server answers
@@ -372,8 +373,8 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := s.Resolver.Resolve(r.Context(), page.URL)
-	if errors.Is(err, channelurl.ErrNotChannel) {
+	id, err := s.YouTube.ChannelID(r.Context(), page.URL)
+	if errors.Is(err, youtube.ErrNotChannel) {
 		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's URL, such as https://www.youtube.com/@name.")
 		return
 	}
@@ -419,20 +420,11 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.addDetails(r.Context(), c.ID); err != nil {
-		s.logger().Warn("adding channel: details", "channel", c.ID, "name", c.Name, "err", err)
+	if err := details.Update(r.Context(), s.Store, s.YouTube, c); err != nil {
+		s.logger().Warn("adding channel: updating details", "channel", c.ID, "name", c.Name, "err", err)
 	}
 
 	http.Redirect(w, r, "/channels?added="+url.QueryEscape(c.ID), http.StatusSeeOther)
-}
-
-func (s *Server) addDetails(ctx context.Context, id string) error {
-	d, err := s.Feeds.FetchDetails(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	return s.Store.RecordDetails(ctx, d)
 }
 
 func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
@@ -486,6 +478,15 @@ func (s *Server) logger() *slog.Logger {
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	s.logger().Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
+}
+
+func duration(d time.Duration) string {
+	h, m, s := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+
+	return fmt.Sprintf("%d:%02d", m, s)
 }
 
 func ago(t, now time.Time) string {

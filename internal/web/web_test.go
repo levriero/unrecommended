@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/channelurl"
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -45,13 +45,8 @@ func readFile(t *testing.T, path string) []byte {
 
 func newServer(t *testing.T, dev bool) *web.Server {
 	t.Helper()
-	uploads, page := readFile(t, "../feed/testdata/uploads.xml"), readFile(t, "../feed/testdata/videos.html")
+	uploads := readFile(t, "../feed/testdata/uploads.xml")
 	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/channel/"+channelID+"/videos" {
-			w.Write(page)
-			return
-		}
-
 		if r.URL.Query().Get("playlist_id") != "UULF"+strings.TrimPrefix(channelID, "UC") {
 			http.NotFound(w, r)
 			return
@@ -62,7 +57,11 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	t.Cleanup(feeds.Close)
 
 	resolved, notFound := readFile(t, "testdata/resolve.json"), readFile(t, "testdata/notfound.json")
-	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	player, browse := readFile(t, "../youtube/testdata/player.json"), readFile(t, "../youtube/testdata/browse.json")
+	api := http.NewServeMux()
+	api.HandleFunc("POST /player", func(w http.ResponseWriter, _ *http.Request) { w.Write(player) })
+	api.HandleFunc("POST /browse", func(w http.ResponseWriter, _ *http.Request) { w.Write(browse) })
+	api.HandleFunc("POST /navigation/resolve_url", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if !strings.Contains(string(body), `"https://www.youtube.com/@justforfunc"`) {
 			w.WriteHeader(http.StatusNotFound)
@@ -72,8 +71,10 @@ func newServer(t *testing.T, dev bool) *web.Server {
 		}
 
 		w.Write(resolved)
-	}))
-	t.Cleanup(resolver.Close)
+	})
+
+	yt := httptest.NewServer(api)
+	t.Cleanup(yt.Close)
 
 	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -87,10 +88,10 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	})
 
 	return &web.Server{
-		Store:    s,
-		Feeds:    &feed.Client{Endpoint: feeds.URL, Attempts: 1, ChannelEndpoint: feeds.URL + "/channel/"},
-		Resolver: &channelurl.Resolver{Endpoint: resolver.URL},
-		Dev:      dev,
+		Store:   s,
+		Feeds:   &feed.Client{Endpoint: feeds.URL, Attempts: 1},
+		YouTube: &youtube.Client{Endpoint: yt.URL},
+		Dev:     dev,
 	}
 }
 
@@ -160,15 +161,19 @@ func TestAddChannel(t *testing.T) {
 
 func TestAddChannelWithoutDetails(t *testing.T) {
 	srv := newServer(t, false)
-	srv.Feeds.ChannelEndpoint = srv.Feeds.Endpoint + "/missing/"
+	srv.YouTube.Endpoint += "/missing"
 
-	if resp := addChannel(t, srv, channelURL, store.Subscribed); resp.status != http.StatusSeeOther {
-		t.Fatalf("POST /channels = %d, want 303 although the channel's page is missing\n%s", resp.status, resp.body)
+	if resp := addChannel(t, srv, "https://www.youtube.com/channel/"+channelID, store.Subscribed); resp.status != http.StatusSeeOther {
+		t.Fatalf("POST /channels = %d, want 303 although YouTube gives no details\n%s", resp.status, resp.body)
 	}
 
 	resp := do(t, srv, http.MethodGet, "/", nil)
-	if !strings.Contains(resp.body, "/videos/"+newestVideo+"/open") || strings.Contains(resp.body, `class="length"`) {
-		t.Errorf("GET / doesn't list %s without a length\n%s", newestVideo, resp.body)
+	if !strings.Contains(resp.body, "/videos/"+newestVideo+"/open") {
+		t.Errorf("GET / doesn't list %s\n%s", newestVideo, resp.body)
+	}
+
+	if strings.Contains(resp.body, `class="length"`) || strings.Contains(resp.body, `class="picture"`) {
+		t.Errorf("GET / shows a length or picture that YouTube didn't give\n%s", resp.body)
 	}
 }
 
@@ -229,7 +234,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(feeds.Close)
-	srv.Feeds = &feed.Client{Endpoint: feeds.URL, Attempts: 1, ChannelEndpoint: feeds.URL}
+	srv.Feeds = &feed.Client{Endpoint: feeds.URL, Attempts: 1}
 
 	resp := addChannel(t, srv, channelURL+"/videos", store.Followed)
 	if resp.status != http.StatusConflict || !strings.Contains(resp.body, channelName) {

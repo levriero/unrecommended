@@ -26,8 +26,6 @@ const (
 	FollowWindow = 15 * 24 * time.Hour
 
 	seenRetention = 48 * time.Hour
-	lengthRetry   = 24 * time.Hour
-	lengthDelay   = time.Hour
 
 	seenByUser = "user"
 	seenByApp  = "app"
@@ -62,8 +60,8 @@ type Channel struct {
 	Name string
 	Tier Tier
 
-	// Picture is the address of the channel's picture, or empty if
-	// RecordDetails hasn't recorded one.
+	// Picture is the address of the channel's picture, or empty if SetPicture
+	// hasn't stored one.
 	Picture string
 
 	// LastSuccess is when the channel's feed was last fetched successfully,
@@ -85,11 +83,10 @@ type Video struct {
 	Title          string
 	ChannelID      string
 	ChannelName    string
-	Published      time.Time
 	ChannelPicture string
+	Published      time.Time
 
-	// Length is how long the video is, or 0 if RecordDetails hasn't recorded
-	// it.
+	// Length is how long the video is, or 0 if SetLength hasn't stored it.
 	Length time.Duration
 
 	// SeenAt is when the video was marked seen, or the zero time if it is
@@ -383,67 +380,34 @@ func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error)
 	return nil
 }
 
-// NeedsDetails reports whether the channel with the given ID has no picture,
-// or has a video in its latest successful fetch with no length. It leaves out
-// videos that RecordDetails got no length for in the last 24 hours, because the
-// channel's page may never show one. Videos that were published less than an
-// hour before RecordDetails still count.
-func (s *Store) NeedsDetails(ctx context.Context, id string) (bool, error) {
-	var needs bool
-
-	err := s.db.QueryRowContext(ctx, `
-		SELECT c.picture = '' OR EXISTS (
-			SELECT 1 FROM video WHERE channel_id = c.id AND in_feed = 1 AND length_seconds IS NULL
-				AND (no_length_at IS NULL OR no_length_at <= ?)
-		)
-		FROM channel c WHERE c.id = ?`, time.Now().Add(-lengthRetry).UnixMilli(), id).Scan(&needs)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
+// SetPicture stores the address of the picture of the channel with the given
+// ID.
+func (s *Store) SetPicture(ctx context.Context, id, picture string) error {
+	if err := execOne(ctx, s.db, "UPDATE channel SET picture = ? WHERE id = ?", picture, id); err != nil {
+		return fmt.Errorf("store: set picture of %s: %w", id, err)
 	}
 
-	if err != nil {
-		return false, fmt.Errorf("store: needs details of %s: %w", id, err)
-	}
-
-	return needs, nil
+	return nil
 }
 
-// RecordDetails saves the channel's picture and the lengths of those of its
-// videos that the store has. It keeps the picture the store has if d has none.
-//
-// RecordDetails returns an error wrapping ErrNotFound if the store doesn't have
-// the channel.
-func (s *Store) RecordDetails(ctx context.Context, d *feed.Details) error {
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		err := execOne(ctx, tx,
-			"UPDATE channel SET picture = coalesce(nullif(?, ''), picture) WHERE id = ?",
-			d.Picture, d.ChannelID)
-		if err != nil {
-			return err
-		}
-
-		stmt, err := tx.PrepareContext(ctx, "UPDATE video SET length_seconds = ? WHERE id = ? AND channel_id = ?")
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-
-		for id, length := range d.Lengths {
-			if _, err := stmt.ExecContext(ctx, int64(length/time.Second), id, d.ChannelID); err != nil {
-				return fmt.Errorf("video %s: %w", id, err)
-			}
-		}
-
-		now := time.Now()
-		_, err = tx.ExecContext(ctx, `
-			UPDATE video SET no_length_at = ?
-			WHERE channel_id = ? AND in_feed = 1 AND length_seconds IS NULL AND published_at <= ?`,
-			now.UnixMilli(), d.ChannelID, now.Add(-lengthDelay).UnixMilli())
-
-		return err
-	})
+// VideosWithoutLength returns the videos in the latest successful fetch of the
+// channel with the given ID whose length isn't stored, newest first.
+func (s *Store) VideosWithoutLength(ctx context.Context, channelID string) ([]Video, error) {
+	videos, err := s.videos(ctx, `
+		WHERE v.channel_id = ? AND v.in_feed = 1 AND v.length_seconds = 0
+		ORDER BY v.published_at DESC, v.id`,
+		channelID)
 	if err != nil {
-		return fmt.Errorf("store: record details of %s: %w", d.ChannelID, err)
+		return nil, fmt.Errorf("store: videos of %s without length: %w", channelID, err)
+	}
+
+	return videos, nil
+}
+
+// SetLength stores the length of the video with the given ID, to the second.
+func (s *Store) SetLength(ctx context.Context, id string, length time.Duration) error {
+	if err := execOne(ctx, s.db, "UPDATE video SET length_seconds = ? WHERE id = ?", int64(length/time.Second), id); err != nil {
+		return fmt.Errorf("store: set length of %s: %w", id, err)
 	}
 
 	return nil
@@ -748,16 +712,15 @@ func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video
 		var (
 			v         Video
 			published int64
-			length    sql.Null[int64]
+			seconds   int64
 			seenAt    sql.Null[int64]
 		)
-		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &v.ChannelPicture, &published, &length, &seenAt, &v.SeenByStore); err != nil {
+		if err := rows.Scan(&v.ID, &v.Title, &v.ChannelID, &v.ChannelName, &v.ChannelPicture, &published, &seconds, &seenAt, &v.SeenByStore); err != nil {
 			return nil, err
 		}
 
 		v.Published = fromMillis(published)
-		v.Length = time.Duration(length.V) * time.Second
-
+		v.Length = time.Duration(seconds) * time.Second
 		if seenAt.Valid {
 			v.SeenAt = fromMillis(seenAt.V)
 		}
