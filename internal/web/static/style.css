@@ -431,6 +431,10 @@ main {
 	}
 }
 
+aside h2 {
+	overflow-wrap: anywhere;
+}
+
 section .none,
 aside .none {
 	padding: 1rem 0;
@@ -551,8 +555,14 @@ h2 {
 		inset: auto;
 		margin: .25rem 0;
 		position-area: bottom span-left;
-		position-try-fallbacks: bottom span-right, top span-left, top span-right;
+		position-try-fallbacks: bottom span-right, top span-left, top span-right, --centred;
 	}
+}
+
+@position-try --centred {
+	position-area: none;
+	inset: 0;
+	margin: auto;
 }
 
 .menu {
@@ -657,6 +667,7 @@ h2 {
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
+		flex: none;
 		gap: .5rem;
 		margin-left: auto;
 	}
@@ -699,11 +710,16 @@ h2 {
 		margin-right: auto;
 	}
 
+	> a:first-child > span {
+		min-width: 0;
+	}
+
 	strong {
 		display: block;
 		font-size: .9375rem;
 		font-weight: 500;
 		line-height: 1.25rem;
+		overflow-wrap: anywhere;
 	}
 
 	small {
@@ -753,6 +769,10 @@ h2 {
 	.mark {
 		margin-right: 0;
 	}
+}
+
+body:has(.toast) main {
+	padding-bottom: 8rem;
 }
 
 .toast {
@@ -815,12 +835,21 @@ h2 {
 }
 
 @media (width < 52rem) {
+	.side {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
 	.grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
 	.who {
 		flex-wrap: wrap;
+
+		> div:nth-child(2) {
+			flex: 1;
+			min-width: 0;
+		}
 
 		.actions {
 			flex-basis: 100%;
@@ -874,6 +903,10 @@ h2 {
 			margin-inline: calc(-1 * var(--side));
 			border-radius: 0;
 		}
+	}
+
+	.card:has(.title:focus-visible) .thumb {
+		outline-offset: -2px;
 	}
 
 	main > .hidden + .grid,
@@ -941,11 +974,6 @@ h2 {
 			height: 3.5rem;
 		}
 
-		> div:nth-child(2) {
-			flex: 1;
-			min-width: 0;
-		}
-
 		.actions {
 			gap: .375rem;
 
@@ -968,7 +996,6 @@ h2 {
 	.watch {
 		iframe {
 			width: calc(100% + 2 * var(--side));
-			max-width: none;
 			max-height: none;
 			margin-inline: calc(-1 * var(--side));
 			border-radius: 0;
@@ -993,16 +1020,16 @@ h2 {
 		}
 	}
 
-	.side {
-		grid-template-columns: minmax(0, 1fr);
-
-		.card {
-			grid-template-columns: 9.5rem minmax(0, 1fr);
-		}
+	.side .card {
+		grid-template-columns: 9.5rem minmax(0, 1fr);
 	}
 }
 
 @media (width < 26rem) {
+	.side .card {
+		grid-template-columns: 7.5rem minmax(0, 1fr);
+	}
+
 	.bar {
 		> div {
 			padding: 0 .25rem;
@@ -1017,6 +1044,12 @@ h2 {
 @media (width < 22rem) {
 	.bar nav small {
 		display: none;
+	}
+}
+
+@media (width >= 40rem) and (height < 30rem) {
+	.watch iframe {
+		max-height: calc(100svh - 6rem);
 	}
 }
 
@@ -1037,6 +1070,18 @@ h2 {
 	.add fieldset label,
 	.pages .step,
 	.toast :is(a, button) {
+		height: 2.75rem;
+	}
+}
+
+@media (pointer: coarse) {
+	.bar nav a {
+		align-items: center;
+		height: 2.75rem;
+	}
+
+	.pages .numbers :is(a, span) {
+		min-width: 2.75rem;
 		height: 2.75rem;
 	}
 }

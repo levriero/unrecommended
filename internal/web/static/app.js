@@ -15,7 +15,8 @@ document.addEventListener("submit", (event) => {
 
 // Browsers can go back to a page as it was left, without asking the server.
 window.addEventListener("pageshow", (event) => {
-	if (event.persisted) location.reload();
+	const unsent = document.querySelector("[name=url]")?.value;
+	if (event.persisted && !unsent) location.reload();
 });
 
 const watched = document.querySelector("[data-watch]");
@@ -24,7 +25,10 @@ if (watched && performance.getEntriesByType("navigation")[0]?.type === "navigate
 hideOneOffsFromAddress(location.href);
 
 async function setSeen(video, seen) {
-	if ("busy" in video.dataset) return;
+	if ("busy" in video.dataset) {
+		video.dataset.next = seen;
+		return;
+	}
 	video.dataset.busy = "";
 
 	const form = video.querySelector("[data-toggle]");
@@ -49,6 +53,9 @@ async function setSeen(video, seen) {
 		showError(`Couldn’t mark the video ${seen ? "seen" : "unseen"}. Try again.`);
 	} finally {
 		delete video.dataset.busy;
+		const next = video.dataset.next;
+		delete video.dataset.next;
+		if (next && (next === "true") !== ("seen" in video.dataset)) setSeen(video, next === "true");
 	}
 }
 

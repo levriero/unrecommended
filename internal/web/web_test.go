@@ -288,6 +288,11 @@ func TestWatch(t *testing.T) {
 		t.Errorf("GET /watch lists %q, want the channel's 7 latest other videos", got)
 	}
 
+	latest := listed(do(t, srv, http.MethodGet, "/channels/"+channelID, nil).body)[:7]
+	if got := listed(do(t, srv, http.MethodGet, "/watch/-XSlev-d7UY", nil).body); !slices.Equal(got, latest) {
+		t.Errorf("GET /watch of an old video lists %q, want the channel's 7 latest, %q", got, latest)
+	}
+
 	if resp := do(t, srv, http.MethodGet, "/", nil); !slices.Contains(listed(resp.body), newestVideo) {
 		t.Errorf("GET / doesn't list %s after a GET of its Watch page", newestVideo)
 	}
@@ -596,6 +601,43 @@ func TestChannelPage(t *testing.T) {
 	} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET %s doesn't contain %q\n%s", path, want, resp.body)
+		}
+	}
+}
+
+func TestChannelsPage(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, "UCaaaa00000000000000001", "First", store.Followed, 5)
+	addVideos(t, srv, "UCbbbb00000000000000001", "Second", store.Subscribed, 2)
+	markSeen(t, srv, ids[0])
+
+	if err := srv.Store.RecordFetchError(t.Context(), "UCaaaa00000000000000001", errors.New("GET feed: 500 Internal Server Error")); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := do(t, srv, http.MethodGet, "/channels", nil)
+
+	subscribed, followed, ok := strings.Cut(resp.body, "<h2>Followed")
+	if !ok {
+		t.Fatalf("GET /channels has no Followed section\n%s", resp.body)
+	}
+
+	for _, tt := range []struct {
+		section, body string
+		want          []string
+		other         string
+	}{
+		{"Subscribed", subscribed, []string{"Second", "2 unseen"}, "First"},
+		{"Followed", followed, []string{"First", "4 unseen", "Not updating"}, "Second"},
+	} {
+		for _, want := range tt.want {
+			if !strings.Contains(tt.body, want) {
+				t.Errorf("%s on Channels doesn't contain %q\n%s", tt.section, want, tt.body)
+			}
+		}
+
+		if strings.Contains(tt.body, tt.other) {
+			t.Errorf("%s on Channels lists %q, a channel of the other tier", tt.section, tt.other)
 		}
 	}
 }

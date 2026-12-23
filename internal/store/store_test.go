@@ -267,12 +267,12 @@ func TestUpgradeMarksExpiredFollowedVideosSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	recent := time.Now().Add(-14 * day).UnixMilli()
+	expired, recent := time.Now().Add(-16*day).UnixMilli(), time.Now().Add(-14*day).UnixMilli()
 
 	_, err = db.ExecContext(t.Context(), string(script)+`
 		INSERT INTO video VALUES
-			('expired', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Expired', 1763600000000, 1, NULL, NULL),
-			('recent', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Recent', ?, 1, NULL, NULL);`, recent)
+			('expired', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Expired', ?, 1, NULL, NULL),
+			('recent', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Recent', ?, 1, NULL, NULL);`, expired, recent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,6 +668,8 @@ func TestUnseenPages(t *testing.T) {
 		time.Sleep(time.Minute)
 		markSeen(t, s, "v1")
 		markSeen(t, s, "v4")
+
+		addChannel(t, s, newFeed(chanB, "B", video("backlog", 0)), store.Subscribed)
 
 		p := list(opened, 2)
 		checkVideos(t, "page 2 after seeing a video on page 1", p.Videos, "v3")

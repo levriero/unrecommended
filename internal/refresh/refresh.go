@@ -1,5 +1,5 @@
 // Package refresh keeps the store up to date: it fetches every channel's feed
-// on a schedule and regularly deletes videos the home page no longer needs.
+// on a schedule and regularly runs the store's clean-up.
 package refresh
 
 import (
@@ -36,10 +36,10 @@ type Refresher struct {
 // it and Run skips any that would have started in the meantime.
 //
 // A refresh fetches the channels one at a time and records each result with
-// Store.RecordFetch or Store.RecordFetchError. It then fetches the channel's
-// details if Store.NeedsDetails asks for them. A failure to fetch those is
-// logged and doesn't count as a failed fetch of the channel. When ctx is done,
-// Run stops without recording the fetch in progress.
+// Store.RecordFetch or Store.RecordFetchError. After the last channel's feed,
+// it fetches the details of each channel that Store.NeedsDetails asks for. A
+// failure to fetch those is logged and doesn't count as a failed fetch of the
+// channel. When ctx is done, Run stops without recording the fetch in progress.
 func (r *Refresher) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
@@ -99,7 +99,9 @@ func (r *Refresher) refresh(ctx context.Context) {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			r.logger().Error("refresh: recording fetch", "channel", c.ID, "err", err)
 		}
+	}
 
+	for _, c := range channels {
 		if err := r.refreshDetails(ctx, c.ID); err != nil {
 			if ctx.Err() != nil {
 				return

@@ -159,8 +159,8 @@ func (s *Store) Close() error {
 // AddChannel saves the channel that f was fetched from, with the given tier,
 // and treats f as the channel's latest successful fetch. It stores as unseen
 // the given number of f's videos, taking the most recently published first,
-// and stores the rest as seen, so that a new channel's older videos stay off
-// the home page. If unseen is 0 or less, it stores them all as seen.
+// and stores the rest as seen, so that a new channel's older videos stay out
+// of Unseen. If unseen is 0 or less, it stores them all as seen.
 //
 // If the channel was removed and RestoreChannel could still bring it back,
 // AddChannel deletes what the store kept of it first.
@@ -457,10 +457,11 @@ func (s *Store) UnseenCount(ctx context.Context, tier Tier) (int, error) {
 // first, with up to size videos on each page.
 //
 // So that seeing a video on one page doesn't move others between pages, the
-// pages also count the videos marked seen after since. The returned page leaves
-// those out, so it can hold fewer than size videos.
+// pages also count the videos that MarkSeen marked after since. The returned
+// page leaves those out, so it can hold fewer than size videos.
 func (s *Store) Unseen(ctx context.Context, tier Tier, since time.Time, n, size int) (Page, error) {
-	p, err := s.page(ctx, "c.tier = ? AND (v.seen_at IS NULL OR v.seen_at > ?)", newestFirst, n, size, tier, since.UnixMilli())
+	p, err := s.page(ctx, "c.tier = ? AND (v.seen_at IS NULL OR (v.seen_by = ? AND v.seen_at > ?))", newestFirst, n, size,
+		tier, seenByUser, since.UnixMilli())
 	if err != nil {
 		return Page{}, fmt.Errorf("store: unseen: %w", err)
 	}
