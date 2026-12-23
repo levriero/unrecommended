@@ -35,3 +35,7 @@ The app serves on port 8080 and keeps the SQLite database in `unrecommended.db`,
 ## Working on it
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development copy and how to run the tests.
+
+## Licence
+
+Unrecommended is licensed under the [GNU General Public License, version 3](LICENSE).
