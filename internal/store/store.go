@@ -379,9 +379,9 @@ func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error)
 
 // NeedsDetails reports whether the channel with the given ID has no picture,
 // or has a video in its latest successful fetch with no length. It leaves out
-// videos that RecordDetails got no length for in the last 24 hours, because
-// some, such as Shorts and live streams, may never get one. Videos that were
-// published less than an hour before RecordDetails still count.
+// videos that RecordDetails got no length for in the last 24 hours, because the
+// channel's page may never show one. Videos that were published less than an
+// hour before RecordDetails still count.
 func (s *Store) NeedsDetails(ctx context.Context, id string) (bool, error) {
 	var needs bool
 
