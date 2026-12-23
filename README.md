@@ -4,15 +4,26 @@ Unrecommended is a YouTube home page with no algorithm, like the Subscriptions p
 
 It keeps the channels you follow in a single SQLite file, and checks your channels for new videos when it starts and every 30 minutes after that.
 
+You add each channel as Subscribed or Followed. Videos from a Subscribed channel stay on the home page until you've seen them. Videos from a Followed channel also leave the home page 15 days after they were published.
+
 ## Running it with Docker
 
-Clone the repository and run:
+On an x86-64 (amd64) machine, run the published image:
+
+```sh
+docker run -d --name unrecommended --restart unless-stopped --stop-timeout 70 \
+  -p 8080:8080 -v unrecommended:/data ghcr.io/levriero/unrecommended:latest
+```
+
+Open <http://localhost:8080>. The database is kept in a volume called `unrecommended`.
+
+For other processors, such as ARM, or to run your own changes, clone the repository and run:
 
 ```sh
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080>. The [Compose file](compose.yaml) keeps the database in a volume called `data`.
+The [Compose file](compose.yaml) keeps the database in a volume called `data`.
 
 ## Running it with Go
 
