@@ -10,11 +10,11 @@ import (
 )
 
 func TestFetchDetails(t *testing.T) {
-	var gotPath, gotLanguage string
+	var gotPath, gotLanguage, gotCookie string
 
 	page := serveFile(t, http.StatusOK, "videos.html")
 	srv, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotLanguage = r.URL.Path, r.Header.Get("Accept-Language")
+		gotPath, gotLanguage, gotCookie = r.URL.Path, r.Header.Get("Accept-Language"), r.Header.Get("Cookie")
 		page(w, r)
 	})
 	c := &feed.Client{ChannelEndpoint: srv.URL + "/channel/"}
@@ -30,6 +30,10 @@ func TestFetchDetails(t *testing.T) {
 
 	if gotLanguage != "en" {
 		t.Errorf("request asks for language %q, want en, which writes lengths with colons", gotLanguage)
+	}
+
+	if gotCookie != "SOCS=CAI" {
+		t.Errorf("request has cookie %q, want SOCS=CAI, which avoids YouTube's consent page", gotCookie)
 	}
 
 	if !strings.HasPrefix(d.Picture, "https://yt3.googleusercontent.com/") || !strings.Contains(d.Picture, "=s176-") {
