@@ -779,6 +779,43 @@ func TestDetails(t *testing.T) {
 	}
 }
 
+func TestNeedsDetailsWaitsForVideosWithoutLength(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A", video("short", day)), store.Subscribed)
+
+		record := func() {
+			t.Helper()
+
+			if err := s.RecordDetails(t.Context(), &feed.Details{ChannelID: chanA, Picture: "https://example.com/a.jpg"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(when string, want bool) {
+			t.Helper()
+
+			if got, err := s.NeedsDetails(t.Context(), chanA); err != nil || got != want {
+				t.Errorf("NeedsDetails() %s = %t, %v, want %t", when, got, err, want)
+			}
+		}
+
+		record()
+		time.Sleep(day - time.Second)
+		check("less than 24 hours after finding no length", false)
+
+		recordFetch(t, s, newFeed(chanA, "A", video("new", 30*time.Minute), video("short", day)))
+		check("after a new video", true)
+		record()
+		check("after finding no length for a video from half an hour ago", true)
+		time.Sleep(30 * time.Minute)
+		record()
+		check("after finding no length for that one either", false)
+
+		time.Sleep(day)
+		check("24 hours later", true)
+	})
+}
+
 func TestSetTier(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
