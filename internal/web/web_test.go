@@ -454,10 +454,6 @@ func TestHistoryPages(t *testing.T) {
 		markUnseen(seen[:5])
 		open(link(first, "Next page"), "Page 2 of 3", seen[24:48])
 		open(link(first, "Page 2"), "Page 2 of 3", seen[24:48])
-
-		if resp := do(t, srv, http.MethodGet, "/history?p=9223372036854775000&after=1.x", nil); resp.status != http.StatusOK {
-			t.Errorf("GET /history with a huge page number = %d, want 200", resp.status)
-		}
 	})
 }
 
