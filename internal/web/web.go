@@ -1,7 +1,10 @@
-// Package web serves the app's pages: the home page grid of new videos, a
-// Watch page for each video, a Recently seen page for undoing opens and
-// dismissals, a Channels page for adding, moving and removing channels, and a
-// page for each channel that shows its stored videos.
+// Package web serves the app's pages: a list of unseen videos for each tier, a
+// Watch page for each video, a History page of the videos marked seen, a
+// Channels page for adding, moving and removing channels, and a page for each
+// channel that shows its stored videos.
+//
+// Every page works without JavaScript, but opening a Watch page marks its video
+// seen only with JavaScript on.
 package web
 
 import (
@@ -11,9 +14,9 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -21,6 +24,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +33,7 @@ import (
 	"github.com/levriero/unrecommended/internal/store"
 )
 
-//go:embed templates/*.html
+//go:embed templates
 var templateFS embed.FS
 
 //go:embed static
@@ -39,30 +43,12 @@ var staticVersions = hashStatic()
 
 var staticFiles = http.FileServerFS(staticFS)
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"ago": func(t time.Time) string { return ago(t, time.Now()) },
-	"page": func(title, path string) any {
-		return struct{ Title, Path string }{title, path}
-	},
-	"static": func(name string) (string, error) {
-		v, ok := staticVersions[name]
-		if !ok {
-			return "", fmt.Errorf("no static file %q", name)
-		}
+const (
+	pageSize    = 24
+	sidebarSize = 7
 
-		return "/static/" + name + "?v=" + v, nil
-	},
-	"cards": func(videos []store.Video, action string) []card {
-		cards := make([]card, 0, len(videos))
-		for _, v := range videos {
-			cards = append(cards, card{Video: v, Action: action})
-		}
-
-		return cards
-	},
-}).ParseFS(templateFS, "templates/*.html"))
-
-const unseenOnAdd = 3
+	unseenOnAdd = 3
+)
 
 // A Server handles the app's HTTP requests. Store, Feeds and Resolver must
 // be set before Handler is called.
@@ -81,8 +67,7 @@ type Server struct {
 	AllowedHosts []string
 
 	// Dev makes all of a newly added channel's videos unseen, instead of
-	// only its 3 most recent. A followed channel's videos older than
-	// store.FollowWindow are still stored as seen.
+	// only its 3 most recent.
 	Dev bool
 }
 
@@ -91,17 +76,18 @@ type Server struct {
 // that a browser marks as cross-origin.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /{$}", s.unseen(store.Subscribed))
+	mux.HandleFunc("GET /followed", s.unseen(store.Followed))
+	mux.HandleFunc("GET /history", s.history)
 	mux.HandleFunc("GET /watch/{id}", s.watch)
-	mux.HandleFunc("POST /videos/{id}/open", s.open)
-	mux.HandleFunc("POST /videos/{id}/dismiss", s.dismiss)
-	mux.HandleFunc("POST /videos/{id}/unseen", s.unseen)
-	mux.HandleFunc("GET /seen", s.seen)
+	mux.HandleFunc("POST /videos/{id}/seen", s.setSeen(s.Store.MarkSeen))
+	mux.HandleFunc("POST /videos/{id}/unseen", s.setSeen(s.Store.MarkUnseen))
 	mux.HandleFunc("GET /channels", s.channels)
 	mux.HandleFunc("POST /channels", s.addChannel)
 	mux.HandleFunc("GET /channels/{id}", s.channel)
 	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
+	mux.HandleFunc("POST /channels/{id}/restore", s.restoreChannel)
 	mux.HandleFunc("GET /static/", serveStatic)
 
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
@@ -180,199 +166,167 @@ func safeHost(host string) bool {
 	return host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
 
-func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	subs, err := s.Store.Subscriptions(r.Context())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
+func (s *Server) unseen(tier store.Tier) http.HandlerFunc {
+	path := tierPath(tier)
 
-	following, err := s.Store.Following(r.Context())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-
-	s.render(w, r, http.StatusOK, "home.html", map[string]any{
-		"Subscriptions": subs,
-		"Following":     following,
-	})
-}
-
-func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
-	v, err := s.Store.Video(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) {
-		http.NotFound(w, r)
-		return
-	}
-
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-
-	s.render(w, r, http.StatusOK, "watch.html", v)
-}
-
-func (s *Server) open(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.MarkSeen, "/watch/"+url.PathEscape(r.PathValue("id")), "")
-}
-
-func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
-	if !s.mutate(w, r, s.Store.Dismiss, "Only unseen videos from subscribed channels can be dismissed.") {
-		return
-	}
-
-	switch r.Header.Get("X-Unrecommended-Response") {
-	case "empty":
-		w.WriteHeader(http.StatusNoContent)
-	case "card":
-		v, err := s.Store.Video(r.Context(), r.PathValue("id"))
-		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(w, r)
-			return
+	return func(w http.ResponseWriter, r *http.Request) {
+		since := time.Now()
+		if ms, err := strconv.ParseInt(r.FormValue("since"), 10, 64); err == nil && ms < since.UnixMilli() {
+			since = time.UnixMilli(ms)
 		}
 
+		p, err := s.Store.Unseen(r.Context(), tier, since, pageNumber(r), pageSize)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
 
-		s.render(w, r, http.StatusOK, "card", channelCard(v, store.Subscribed))
-	default:
-		http.Redirect(w, r, returnPath(r, "/"), http.StatusSeeOther) //nolint:gosec // returnPath returns / or an escaped path under /channels/
+		l := newList(p, path, url.Values{"since": {strconv.FormatInt(since.UnixMilli(), 10)}})
+		l.Empty = "No unseen videos."
+		l.Cards = cards(p.Videos, func(i int, c *card) {
+			c.ShowChannel = true
+			if i+1 < len(p.Videos) {
+				i++
+			} else if i > 0 {
+				i--
+			}
+
+			c.Return = r.URL.RequestURI() + "#video-" + p.Videos[i].ID
+		})
+
+		s.render(w, r, http.StatusOK, "list.html", &listPage{Title: tierName(tier), Section: path, List: l})
 	}
 }
 
-func (s *Server) unseen(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.MarkUnseen, returnPath(r, "/seen"),
-		"Only videos you opened or dismissed can be marked unseen.")
-}
-
-func returnPath(r *http.Request, def string) string {
-	if id := r.FormValue("channel"); id != "" {
-		return channelPath(id)
-	}
-
-	return def
-}
-
-func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, location, refused string) {
-	if s.mutate(w, r, fn, refused) {
-		http.Redirect(w, r, location, http.StatusSeeOther) //nolint:gosec // callers pass fixed paths or ones with escaped IDs
-	}
-}
-
-func (s *Server) mutate(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, refused string) bool {
-	err := fn(r.Context(), r.PathValue("id"))
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		http.NotFound(w, r)
-	case errors.Is(err, store.ErrNotAllowed):
-		http.Error(w, refused, http.StatusConflict)
-	case err != nil:
-		s.serverError(w, r, err)
-	default:
-		return true
-	}
-
-	return false
-}
-
-func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
-	videos, err := s.Store.RecentlySeen(r.Context())
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Store.History(r.Context(), pageNumber(r), pageSize)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	s.render(w, r, http.StatusOK, "seen.html", videos)
+	l := newList(p, "/history", nil)
+	l.Empty = "Videos you watch or mark as seen appear here."
+	l.History = true
+	l.Cards = cards(p.Videos, func(_ int, c *card) {
+		c.ShowChannel, c.ShowSeenAt = true, true
+		c.Return = r.URL.RequestURI()
+	})
+
+	s.render(w, r, http.StatusOK, "list.html", &listPage{Title: "History", Section: "/history", List: l})
 }
 
-type card struct {
-	store.Video
-
-	Action          string
-	Seen            bool
-	ReturnToChannel bool
-}
-
-func channelCard(v store.Video, tier store.Tier) card {
-	c := card{Video: v, Seen: !v.SeenAt.IsZero(), ReturnToChannel: true}
-
-	switch {
-	case !c.Seen && tier == store.Subscribed:
-		c.Action = "dismiss"
-	case c.Seen && !v.SeenByStore:
-		c.Action = "unseen"
+func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Store.Video(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.storeError(w, r, err)
+		return
 	}
 
-	return c
+	latest, err := s.Store.ChannelVideos(r.Context(), v.ChannelID, 1, sidebarSize+1)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	others := slices.DeleteFunc(latest.Videos, func(o store.Video) bool { return o.ID == v.ID })
+
+	s.render(w, r, http.StatusOK, "watch.html", &watchPage{
+		Title: v.Title,
+		Video: card{Video: v, Return: r.URL.Path, Wide: true},
+		More: cards(others[:min(len(others), sidebarSize)], func(_ int, c *card) {
+			c.Small = true
+			c.Return = r.URL.Path + "#video-" + c.ID
+		}),
+	})
 }
 
-func channelPath(id string) string {
-	return "/channels/" + url.PathEscape(id)
+func (s *Server) setSeen(set func(context.Context, string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := set(r.Context(), r.PathValue("id")); err != nil {
+			s.storeError(w, r, err)
+			return
+		}
+
+		if r.Header.Get("Accept") != "application/json" {
+			http.Redirect(w, r, returnPath(r), http.StatusSeeOther) //nolint:gosec // returnPath returns a path on this site
+			return
+		}
+
+		counts, err := s.unseenCounts(r.Context())
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+
+		if err := json.NewEncoder(w).Encode(counts); err != nil {
+			s.logger().Warn("writing unseen counts", "err", err)
+		}
+	}
+}
+
+func returnPath(r *http.Request) string {
+	u, err := url.Parse(r.FormValue("return"))
+	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") {
+		return "/"
+	}
+
+	return u.String()
 }
 
 func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.Channel(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) {
-		http.NotFound(w, r)
+	if err != nil {
+		s.storeError(w, r, err)
 		return
 	}
 
+	p, err := s.Store.ChannelVideos(r.Context(), c.ID, pageNumber(r), pageSize)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	videos, err := s.Store.ChannelVideos(r.Context(), c.ID)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
+	path := channelPath(c.ID)
+	l := newList(p, path, nil)
+	l.Empty = "This channel has no videos yet."
+	l.Cards = cards(p.Videos, func(_ int, c *card) {
+		c.Return = r.URL.RequestURI() + "#video-" + c.ID
+	})
 
-	cards := make([]card, 0, len(videos))
-	for _, v := range videos {
-		cards = append(cards, channelCard(v, c.Tier))
-	}
-
-	s.render(w, r, http.StatusOK, "channel.html", struct {
-		Channel store.Channel
-		Videos  []card
-	}{c, cards})
-}
-
-type channelsPage struct {
-	Channels []store.Channel
-	Added    *store.Channel
-	Error    string
-	URL      string
-	Tier     store.Tier
+	s.render(w, r, http.StatusOK, "channel.html", &channelPage{
+		Title:   c.Name,
+		Section: "/channels",
+		Path:    path,
+		Channel: c,
+		List:    l,
+	})
 }
 
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
-	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed}, r.FormValue("added"))
+	s.renderChannels(w, r, http.StatusOK, addForm{Tier: store.Subscribed})
 }
 
 func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
-	page := channelsPage{
+	form := addForm{
 		URL:  strings.TrimSpace(r.FormValue("url")),
 		Tier: store.Tier(r.FormValue("tier")),
 	}
 
 	fail := func(status int, msg string) {
-		page.Error = msg
-		s.renderChannels(w, r, status, page, "")
+		form.Error = msg
+		s.renderChannels(w, r, status, form)
 	}
-	if !page.Tier.Valid() {
+	if !form.Tier.Valid() {
 		fail(http.StatusBadRequest, "Choose Subscribed or Followed.")
 		return
 	}
 
-	id, err := s.Resolver.Resolve(r.Context(), page.URL)
+	id, err := s.Resolver.Resolve(r.Context(), form.URL)
 	if errors.Is(err, channelurl.ErrNotChannel) {
-		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's URL, such as https://www.youtube.com/@name.")
+		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's address, such as https://www.youtube.com/@name.")
 		return
 	}
 
@@ -406,7 +360,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		unseen = len(f.Videos)
 	}
 
-	c, err = s.Store.AddChannel(r.Context(), f, page.Tier, unseen)
+	c, err = s.Store.AddChannel(r.Context(), f, form.Tier, unseen)
 	if dup, ok := errors.AsType[*store.DuplicateChannelError](err); ok {
 		duplicate(dup.Channel)
 		return
@@ -417,7 +371,20 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.addDetails(r.Context(), c.ID); err != nil {
+		s.logger().Warn("adding channel: details", "channel", c.ID, "name", c.Name, "err", err)
+	}
+
 	http.Redirect(w, r, "/channels?added="+url.QueryEscape(c.ID), http.StatusSeeOther)
+}
+
+func (s *Server) addDetails(ctx context.Context, id string) error {
+	d, err := s.Feeds.FetchDetails(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	return s.Store.RecordDetails(ctx, d)
 }
 
 func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
@@ -427,74 +394,165 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.update(w, r, func(ctx context.Context, id string) error {
-		return s.Store.SetTier(ctx, id, tier)
-	}, "/channels", "")
+	id := r.PathValue("id")
+	if err := s.Store.SetTier(r.Context(), id, tier); err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+
+	path := "/channels"
+	if r.FormValue("return") == channelPath(id) {
+		path = channelPath(id)
+	}
+
+	http.Redirect(w, r, path+"?moved="+url.QueryEscape(id), http.StatusSeeOther) //nolint:gosec // path is /channels or an escaped path under it
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.RemoveChannel, "/channels", "")
+	id := r.PathValue("id")
+	if err := s.Store.RemoveChannel(r.Context(), id); err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+
+	http.Redirect(w, r, "/channels?removed="+url.QueryEscape(id), http.StatusSeeOther)
 }
 
-func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage, added string) {
-	var err error
+func (s *Server) restoreChannel(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.RestoreChannel(r.Context(), r.PathValue("id")); err != nil {
+		s.storeError(w, r, err)
+		return
+	}
 
-	page.Channels, err = s.Store.Channels(r.Context())
+	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+}
+
+func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, form addForm) {
+	channels, err := s.Store.Channels(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	if i := slices.IndexFunc(page.Channels, func(c store.Channel) bool { return c.ID == added }); i >= 0 {
-		page.Added = &page.Channels[i]
+	p := &channelsPage{
+		Title:    "Channels",
+		Section:  "/channels",
+		Path:     "/channels",
+		Form:     form,
+		Sections: []section{{Tier: store.Subscribed}, {Tier: store.Followed}},
 	}
 
-	s.render(w, r, status, "channels.html", page)
+	for _, c := range channels {
+		if c.LastSuccess.After(p.LastChecked) {
+			p.LastChecked = c.LastSuccess
+		}
+
+		i := slices.IndexFunc(p.Sections, func(s section) bool { return s.Tier == c.Tier })
+		p.Sections[i].Channels = append(p.Sections[i].Channels, c)
+	}
+
+	s.render(w, r, status, "channels.html", p)
 }
 
-func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+func (s *Server) notice(r *http.Request) (*notice, error) {
+	q := r.URL.Query()
+
+	if id := q.Get("removed"); id != "" {
+		c, err := s.Store.RemovedChannel(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+
+		return &notice{Text: c.Name + " removed.", UndoAction: channelPath(id) + "/restore"}, nil
+	}
+
+	if id := q.Get("moved"); id != "" {
+		c, err := s.Store.Channel(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+
+		other := store.Subscribed
+		if c.Tier == store.Subscribed {
+			other = store.Followed
+		}
+
+		return &notice{
+			Text:       fmt.Sprintf("%s moved to %s.", c.Name, tierName(c.Tier)),
+			UndoAction: channelPath(id) + "/tier",
+			UndoTier:   other,
+		}, nil
+	}
+
+	if id := q.Get("added"); id != "" {
+		c, err := s.Store.Channel(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+
+		return &notice{Text: fmt.Sprintf("%s added to %s.", c.Name, tierName(c.Tier)), Link: channelPath(id)}, nil
+	}
+
+	return nil, nil
+}
+
+func (s *Server) unseenCounts(ctx context.Context) (unseenCounts, error) {
+	subscribed, err := s.Store.UnseenCount(ctx, store.Subscribed)
+	if err != nil {
+		return unseenCounts{}, err
+	}
+
+	followed, err := s.Store.UnseenCount(ctx, store.Followed)
+	if err != nil {
+		return unseenCounts{}, err
+	}
+
+	return unseenCounts{subscribed, followed}, nil
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, data interface{ common() *page }) {
+	p := data.common()
+
+	var err error
+
+	p.Unseen, err = s.unseenCounts(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	p.Notice, err = s.notice(r)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.serverError(w, r, err)
+		return
+	}
+
 	var b bytes.Buffer
-	if err := templates.ExecuteTemplate(&b, name, data); err != nil {
+	if err := templates[name].ExecuteTemplate(&b, "base", data); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	w.Write(b.Bytes())
 }
 
-func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
-	cmp.Or(s.Logger, slog.Default()).Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	http.Error(w, "Internal server error", http.StatusInternalServerError)
+func (s *Server) logger() *slog.Logger {
+	return cmp.Or(s.Logger, slog.Default())
 }
 
-func ago(t, now time.Time) string {
-	d := now.Sub(t)
-
-	var (
-		n    int
-		unit string
-	)
-
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		n, unit = int(d/time.Minute), "minute"
-	case d < 24*time.Hour:
-		n, unit = int(d/time.Hour), "hour"
-	case d < 30*24*time.Hour:
-		n, unit = int(d/(24*time.Hour)), "day"
-	case d < 12*30*24*time.Hour:
-		n, unit = int(d/(30*24*time.Hour)), "month"
-	default:
-		n, unit = max(int(d/(365*24*time.Hour)), 1), "year"
+func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
 	}
 
-	if n != 1 {
-		unit += "s"
-	}
+	s.serverError(w, r, err)
+}
 
-	return fmt.Sprintf("%d %s ago", n, unit)
+func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	s.logger().Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }

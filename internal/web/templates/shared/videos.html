@@ -1,0 +1,83 @@
+{{define "videos" -}}
+{{if .Cards}}
+	<ul class="grid{{if .History}} history{{end}}">
+		{{range .Cards}}
+			{{template "card" .}}
+		{{end}}
+	</ul>
+{{else}}
+	<div class="none">
+		{{if .Total}}
+			<p>You’ve seen everything on this page.</p>
+			{{if .Next}}
+				<a class="btn" href="{{.Next}}">Next page</a>
+			{{else}}
+				<a class="btn" href="{{.First}}">First page</a>
+			{{end}}
+		{{else}}
+			<p>{{.Empty}}</p>
+		{{end}}
+	</div>
+{{end}}
+{{if gt .Pages 1}}
+	<nav class="pages" aria-label="Pages">
+		{{if .Previous}}<a class="step" href="{{.Previous}}" aria-label="Previous page">{{template "icon-previous"}}Previous</a>{{end}}
+		<ol class="numbers">
+			{{range .Links}}
+				<li>{{if .Number}}<a href="{{.URL}}" aria-label="Page {{.Number}}"{{if eq .Number $.Number}} aria-current="page"{{end}}>{{.Number}}</a>{{else}}<span>…</span>{{end}}</li>
+			{{end}}
+		</ol>
+		<p class="position">Page {{.Number}} of {{.Pages}}</p>
+		{{if .Next}}<a class="step next" href="{{.Next}}" aria-label="Next page">Next{{template "icon-next"}}</a>{{end}}
+	</nav>
+{{end}}
+{{end}}
+
+{{define "card" -}}
+<li class="card" id="video-{{.ID}}" data-video{{if .Seen}} data-seen{{end}}>
+	<a class="thumb" href="/watch/{{.ID}}" tabindex="-1" aria-hidden="true">
+		<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg"
+			srcset="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg 480w, https://i.ytimg.com/vi/{{.ID}}/sddefault.jpg 640w"
+			sizes="{{if .Small}}10.5rem{{else}}(width < 40rem) 100vw, (width < 52rem) 50vw, (width < 72rem) 33vw, 25vw{{end}}"
+			width="640" height="360" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+		{{if .Length}}<span class="length">{{duration .Length}}</span>{{end}}
+	</a>
+	<div class="details">
+		{{if .ShowChannel}}
+			<a href="/channels/{{.ChannelID}}" tabindex="-1" aria-hidden="true">{{template "picture" picture .ChannelPicture .ChannelName 36}}</a>
+		{{end}}
+		<div class="text">
+			<h3><a class="title" href="/watch/{{.ID}}" title="{{.Title}}">{{.Title}}</a></h3>
+			{{if .ShowChannel}}<p><a class="channel" href="/channels/{{.ChannelID}}">{{.ChannelName}}</a></p>{{end}}
+			<p>
+				{{- if .ShowSeenAt}}Seen {{template "time" .SeenAt}}{{else}}{{template "time" .Published}}{{end}}
+				{{- if .Length}}<span class="hidden">, length {{duration .Length}}</span>{{end -}}
+			</p>
+		</div>
+		{{template "toggle" .}}
+	</div>
+</li>
+{{end}}
+
+{{define "toggle" -}}
+<form method="post" action="/videos/{{.ID}}/{{if .Seen}}unseen{{else}}seen{{end}}" data-toggle>
+	<input type="hidden" name="return" value="{{.Return}}">
+	{{if .Wide}}
+		<button class="btn">{{template "icon-seen"}}<span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span></button>
+	{{else}}
+		<button class="mark" title="{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}">{{template "icon-seen"}}<span class="hidden"><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span>: {{.Title}}</span></button>
+	{{end}}
+</form>
+{{end}}
+
+{{define "time" -}}
+<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}" title="{{day .}}">{{ago .}}</time>
+{{- end}}
+
+{{define "picture" -}}
+{{if .URL -}}
+	<img class="picture" src="{{.URL}}" width="{{.Size}}" height="{{.Size}}" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+{{- else -}}
+	<svg class="picture" width="{{.Size}}" height="{{.Size}}" viewBox="0 0 40 40" aria-hidden="true"><text x="20" y="20">{{.Initial}}</text></svg>
+{{- end}}
+{{- end}}

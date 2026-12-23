@@ -1,0 +1,46 @@
+{{define "base" -}}
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="referrer" content="strict-origin-when-cross-origin">
+	<meta name="theme-color" content="#0f0f0f">
+	<title>{{.Title}} · Unrecommended</title>
+	<link rel="icon" href="{{static "favicon.svg"}}">
+	<link rel="preload" href="{{static "roboto.woff2"}}" as="font" type="font/woff2" crossorigin>
+	<style>@font-face { font-family: Roboto; src: url("{{static "roboto.woff2"}}") format("woff2"); font-weight: 400 700; font-display: swap; }</style>
+	<link rel="stylesheet" href="{{static "style.css"}}">
+	<script type="module" src="{{static "app.js"}}"></script>
+</head>
+<body>
+<header class="bar">
+	<div>
+		<a class="brand" href="/">Unrecommended</a>
+		<nav aria-label="Main">
+			<a href="/"{{if eq .Section "/"}} aria-current="page"{{end}}>Subscribed <small data-count="subscribed">{{.Unseen.Subscribed}}</small></a>
+			<a href="/followed"{{if eq .Section "/followed"}} aria-current="page"{{end}}>Followed <small data-count="followed">{{.Unseen.Followed}}</small></a>
+			<a href="/channels"{{if eq .Section "/channels"}} aria-current="page"{{end}}>Channels</a>
+			<a href="/history"{{if eq .Section "/history"}} aria-current="page"{{end}}>History</a>
+		</nav>
+	</div>
+</header>
+<main>
+{{template "main" .}}
+</main>
+{{with .Notice}}
+	<div class="toast" role="status">
+		<p>{{.Text}}</p>
+		{{if .Link}}<a href="{{.Link}}">View</a>{{end}}
+		{{if .UndoAction}}
+			<form method="post" action="{{.UndoAction}}" data-in-place>
+				<input type="hidden" name="return" value="{{$.Path}}">
+				{{with .UndoTier}}<input type="hidden" name="tier" value="{{.}}">{{end}}
+				<button>Undo</button>
+			</form>
+		{{end}}
+	</div>
+{{end}}
+</body>
+</html>
+{{end}}

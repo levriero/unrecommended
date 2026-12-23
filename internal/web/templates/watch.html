@@ -1,10 +1,28 @@
-{{template "head" (page .Title "")}}
+{{define "main" -}}
 <div class="watch">
-	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
-	<h2>{{.Title}}</h2>
-	<p class="meta">
-		{{.ChannelName}} · {{ago .Published}} ·
-		<a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube ↗</a>
-	</p>
+	<article data-video data-watch{{if .Video.Seen}} data-seen{{end}}>
+		<iframe src="https://www.youtube-nocookie.com/embed/{{.Video.ID}}" title="{{.Video.Title}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
+		<h1>{{.Video.Title}}</h1>
+		<div class="by">
+			<a href="/channels/{{.Video.ChannelID}}">
+				{{template "picture" picture .Video.ChannelPicture .Video.ChannelName 40}}
+				<span><strong>{{.Video.ChannelName}}</strong><small>{{day .Video.Published}}</small></span>
+			</a>
+			{{template "toggle" .Video}}
+			<a class="btn" href="https://www.youtube.com/watch?v={{.Video.ID}}">Open on YouTube</a>
+		</div>
+	</article>
+	<aside>
+		<h2>Latest from {{.Video.ChannelName}}</h2>
+		{{if .More}}
+			<ul class="side">
+				{{range .More}}
+					{{template "card" .}}
+				{{end}}
+			</ul>
+		{{else}}
+			<p class="none">No other videos.</p>
+		{{end}}
+	</aside>
 </div>
-{{template "foot"}}
+{{end}}

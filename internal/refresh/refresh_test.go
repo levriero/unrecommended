@@ -37,7 +37,19 @@ func serveFeeds(t *testing.T) (string, *requestCounts) {
 	}
 
 	counts := &requestCounts{m: map[string]int{}}
+	page, err := os.ReadFile("../feed/testdata/videos.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/channel/"); ok {
+			counts.add(id)
+			w.Write(page)
+
+			return
+		}
+
 		id := "UC" + strings.TrimPrefix(r.URL.Query().Get("playlist_id"), "UULF")
 		counts.add(id)
 
@@ -107,6 +119,8 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 		HTTPClient: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}},
 		Endpoint:   endpoint,
 		Attempts:   1,
+
+		ChannelEndpoint: endpoint + "/channel/",
 	}
 
 	return s, &refresh.Refresher{Store: s, Feeds: client}
@@ -143,13 +157,13 @@ func TestRunRecordsFetches(t *testing.T) {
 
 		synctest.Wait()
 
-		subs, err := s.Subscriptions(t.Context())
+		unseen, err := s.Unseen(t.Context(), store.Subscribed, time.Now(), 1, 100)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(subs) != 1 || subs[0].ID != newestVideo {
-			t.Errorf("Subscriptions() = %+v, want only %s", subs, newestVideo)
+		if len(unseen.Videos) != 1 || unseen.Videos[0].ID != newestVideo {
+			t.Errorf("Unseen() = %+v, want only %s", unseen.Videos, newestVideo)
 		}
 
 		good, err := s.Channel(t.Context(), goodChannel)
@@ -195,6 +209,59 @@ func TestRunRefreshesEvery30Minutes(t *testing.T) {
 			if got := counts.get(goodChannel); got != step.want {
 				t.Fatalf("after %v more, server received %d requests, want %d", step.after, got, step.want)
 			}
+		}
+	})
+}
+
+func TestRunFetchesDetailsOnlyWhenNeeded(t *testing.T) {
+	endpoint, counts := serveFeeds(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, r := setup(t, endpoint)
+
+		stop := start(t, r)
+		defer stop()
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		if got := counts.get(goodChannel + "/videos"); got != 1 {
+			t.Errorf("after 3 refreshes without new videos, server received %d requests for the channel's page, want 1", got)
+		}
+
+		v, err := s.Video(t.Context(), newestVideo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if v.Length != 12*time.Minute+53*time.Second || v.ChannelPicture == "" {
+			t.Errorf("Video(%s) = %+v, want a length of 12m53s and a channel picture", newestVideo, v)
+		}
+	})
+}
+
+func TestRunKeepsRefreshingWithoutDetails(t *testing.T) {
+	endpoint, counts := serveFeeds(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, r := setup(t, endpoint)
+		r.Feeds.ChannelEndpoint = endpoint + "/missing/"
+
+		stop := start(t, r)
+		defer stop()
+
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+
+		if got := counts.get(goodChannel); got != 2 {
+			t.Errorf("server received %d requests for the feed, want 2", got)
+		}
+
+		c, err := s.Channel(t.Context(), goodChannel)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if c.LastError != "" {
+			t.Errorf("channel has the error %q, want none while its feed works", c.LastError)
 		}
 	})
 }
