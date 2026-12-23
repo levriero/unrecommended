@@ -1,0 +1,26 @@
+{{define "base" -}}
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="referrer" content="strict-origin-when-cross-origin">
+	<title>{{.Title}} · Unrecommended</title>
+	<link rel="icon" href="{{static "favicon.svg"}}">
+	<link rel="stylesheet" href="{{static "style.css"}}">
+	<script type="module" src="{{static "app.js"}}"></script>
+</head>
+<body>
+<nav class="bar" aria-label="Main">
+	<a class="brand" href="/">Unrecommended</a>
+	<a href="/"{{if eq .Section "/"}} aria-current="page"{{end}}>Subscribed <small data-count="subscribed">{{.Unseen.Subscribed}}</small></a>
+	<a href="/followed"{{if eq .Section "/followed"}} aria-current="page"{{end}}>Followed <small data-count="followed">{{.Unseen.Followed}}</small></a>
+	<a href="/channels"{{if eq .Section "/channels"}} aria-current="page"{{end}}>Channels</a>
+	<a href="/history"{{if eq .Section "/history"}} aria-current="page"{{end}}>History</a>
+</nav>
+<main>
+{{template "main" .}}
+</main>
+</body>
+</html>
+{{end}}

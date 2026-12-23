@@ -25,6 +25,7 @@ async function setSeen(video, seen) {
 	try {
 		const response = await fetch(action, {method: "POST", headers: {Accept: "application/json"}});
 		if (!response.ok) throw new Error(response.statusText);
+		const unseen = await response.json();
 
 		const label = seen ? "Mark unseen" : "Mark seen";
 		video.toggleAttribute("data-seen", seen);
@@ -33,6 +34,9 @@ async function setSeen(video, seen) {
 		const button = form.querySelector("button");
 		if (button.title) button.title = label;
 
+		for (const count of document.querySelectorAll("[data-count]")) {
+			count.textContent = unseen[count.dataset.count];
+		}
 		document.querySelector(".toast[role=alert]")?.remove();
 	} catch {
 		showError(`Couldn’t mark the video ${seen ? "seen" : "unseen"}. Try again.`);

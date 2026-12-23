@@ -1,37 +1,36 @@
-{{define "head" -}}
-<!doctype html>
-<html lang="en">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="referrer" content="strict-origin-when-cross-origin">
-	<title>{{.Title}} · Unrecommended</title>
-	<link rel="icon" href="{{static "favicon.svg"}}">
-	<link rel="stylesheet" href="{{static "style.css"}}">
-	<script type="module" src="{{static "app.js"}}"></script>
-</head>
-<body>
-<nav>
-	<a class="brand" href="/">Unrecommended</a>
-	<a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Home</a>
-	<a href="/seen"{{if eq .Path "/seen"}} aria-current="page"{{end}}>Recently seen</a>
-	<a href="/channels"{{if eq .Path "/channels"}} aria-current="page"{{end}}>Channels</a>
-</nav>
-<main>
+{{define "videos" -}}
+{{if .Cards}}
+	<ul class="grid{{if .History}} history{{end}}">
+		{{range .Cards}}
+			{{template "card" .}}
+		{{end}}
+	</ul>
+{{else}}
+	<div class="none">
+		{{if .Total}}
+			<p>You’ve seen everything on this page.</p>
+			{{if .Next}}
+				<a class="btn" href="{{.Next}}">Next page</a>
+			{{else}}
+				<a class="btn" href="{{.First}}">First page</a>
+			{{end}}
+		{{else}}
+			<p>{{.Empty}}</p>
+		{{end}}
+	</div>
 {{end}}
-
-{{define "foot" -}}
-</main>
-</body>
-</html>
+{{if gt .Pages 1}}
+	<nav class="pages" aria-label="Pages">
+		{{if .Previous}}<a class="step" href="{{.Previous}}" aria-label="Previous page">{{template "icon-previous"}}Previous</a>{{end}}
+		<ol class="numbers">
+			{{range .Links}}
+				<li>{{if .Number}}<a href="{{.URL}}" aria-label="Page {{.Number}}"{{if eq .Number $.Number}} aria-current="page"{{end}}>{{.Number}}</a>{{else}}<span>…</span>{{end}}</li>
+			{{end}}
+		</ol>
+		<p class="position">Page {{.Number}} of {{.Pages}}</p>
+		{{if .Next}}<a class="step next" href="{{.Next}}" aria-label="Next page">Next{{template "icon-next"}}</a>{{end}}
+	</nav>
 {{end}}
-
-{{define "grid" -}}
-<ul class="grid">
-	{{range .}}
-		{{template "card" .}}
-	{{end}}
-</ul>
 {{end}}
 
 {{define "card" -}}
@@ -45,7 +44,7 @@
 		<span class="meta">
 			{{template "picture" picture .ChannelPicture .ChannelName 24}}
 			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
-			<span class="published">· {{ago .Published}}</span>
+			<span class="published">· {{if .ShowSeenAt}}Seen {{ago .SeenAt}}{{else}}{{ago .Published}}{{end}}</span>
 			{{if .Length}}<span class="hidden">, length {{duration .Length}}</span>{{end}}
 		</span>
 		{{template "toggle" .}}

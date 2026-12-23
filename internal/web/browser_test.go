@@ -349,22 +349,22 @@ func TestBrowserWithoutJavaScript(t *testing.T) {
 	b := newBrowser(t, srv)
 	b.setScriptsDisabled(true)
 
-	b.open("/")
-	b.followTo(toggle(ids[5]), "/#video-"+ids[6])
+	b.open("/followed")
+	b.followTo(toggle(ids[5]), "/followed#video-"+ids[6])
 
 	if got := b.listed(); slices.Contains(got, ids[5]) || len(got) != 11 {
-		t.Errorf("after Mark seen, the home page lists %q, want all but %s", got, ids[5])
+		t.Errorf("after Mark seen, Followed lists %q, want all but %s", got, ids[5])
 	}
 
 	if !inView(b, fmt.Sprintf(`document.querySelector(%q)`, card(ids[6]))) {
 		t.Error("after Mark seen, the next video isn't in view")
 	}
 
-	b.followTo(`nav a[href="/seen"]`, "/seen")
-	b.followTo(toggle(ids[5]), "/seen")
+	b.followTo(`nav a[href="/history"]`, "/history")
+	b.followTo(toggle(ids[5]), "/history")
 
 	if got := b.listed(); len(got) != 0 {
-		t.Errorf("after Mark unseen, Recently seen lists %q, want nothing", got)
+		t.Errorf("after Mark unseen, History lists %q, want nothing", got)
 	}
 }
 
@@ -373,13 +373,13 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Followed, 12)
 	b := newBrowser(t, srv)
 	b.resize(390, 700)
-	b.open("/")
+	b.open("/followed")
 	b.markPage()
 
 	sel := toggle(ids[8])
 	before := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).scrollIntoView({block: "center"}); scrollY`, sel))
 
-	check := func(after string, seen bool, label string) {
+	check := func(after string, seen bool, label, count string) {
 		t.Helper()
 		b.wait(fmt.Sprintf(`document.querySelector(%q).hasAttribute("data-seen") === %t`, card(ids[8]), seen))
 		b.checkSamePage(after)
@@ -395,13 +395,17 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 		if got, want := eval[string](b, fmt.Sprintf("document.querySelector(%q).textContent", sel)), label+": List video 8"; got != want {
 			t.Errorf("%s names the button %q, want %q", after, got, want)
 		}
+
+		if got := b.text(`[data-count="followed"]`); got != count {
+			t.Errorf("%s shows %s unseen followed videos, want %s", after, got, count)
+		}
 	}
 
 	b.click(sel)
-	check("Mark seen", true, "Mark unseen")
+	check("Mark seen", true, "Mark unseen", "11")
 	b.screenshot("seen")
 	b.click(sel)
-	check("Mark unseen", false, "Mark seen")
+	check("Mark unseen", false, "Mark seen", "12")
 
 	if v, err := srv.Store.Video(t.Context(), ids[8]); err != nil || v.Seen() {
 		t.Errorf("after Mark seen and Mark unseen, Video() is seen: %t, err = %v", v.Seen(), err)
@@ -435,6 +439,8 @@ func TestBrowserWatch(t *testing.T) {
 	srv := newServer(t, false)
 	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 30)
 	b := newBrowser(t, srv)
+	b.open("/")
+	b.followTo(`[aria-label="Next page"]`, eval[string](b, `(a => a.pathname + a.search)(document.querySelector('[aria-label="Next page"]'))`))
 	b.open("/")
 
 	before := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).scrollIntoView({block: "center"}); scrollY`, title(ids[14])))
@@ -690,7 +696,7 @@ func TestBrowserChannelPageWithoutVideos(t *testing.T) {
 	b.open("/channels/" + channelID)
 	b.screenshot("empty")
 
-	if text := b.text("main"); !strings.Contains(text, "No videos yet.") {
+	if text := b.text("main"); !strings.Contains(text, "This channel has no videos yet.") {
 		t.Errorf("channel page with no videos doesn't say so:\n%s", text)
 	}
 }
@@ -701,21 +707,17 @@ func TestBrowserNavMarksCurrentPage(t *testing.T) {
 
 	b := newBrowser(t, srv)
 	for _, tt := range []struct{ path, link string }{
-		{"/", "Home"},
-		{"/seen", "Recently seen"},
+		{"/", "Subscribed"},
+		{"/followed", "Followed"},
+		{"/history", "History"},
 		{"/channels", "Channels"},
 		{"/channels/" + channelID, "Channels"},
 	} {
 		b.open(tt.path)
 
-		current := `nav a[aria-current="page"]`
-		if !b.has(current) {
-			t.Errorf("nav on %s marks no link as the current page", tt.path)
-			continue
-		}
-
-		if got := b.text(current); got != tt.link {
-			t.Errorf("nav on %s marks %q as the current page, want %q", tt.path, got, tt.link)
+		got := eval[[]string](b, `[...document.querySelectorAll('nav [aria-current="page"]')].map(a => a.firstChild.textContent.trim())`)
+		if !slices.Equal(got, []string{tt.link}) {
+			t.Errorf("menu on %s marks %q as the current page, want %q", tt.path, got, tt.link)
 		}
 	}
 }
@@ -729,19 +731,21 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 	b.screenshot("home")
 
 	if b.has(`nav .brand[aria-current]`) {
-		t.Errorf("nav marks the brand as the current page, as well as Home")
+		t.Errorf("nav marks the brand as the current page, as well as Subscribed")
 	}
 }
 
 func TestBrowserPhoneWidth(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
+	addVideos(t, srv, "UClist00000000000000001", strings.Repeat("Long name ", 8), store.Followed, 1200)
 	b := newBrowser(t, srv)
 	b.resize(390, 844, chromedp.EmulateTouch)
 
 	for _, tt := range []struct{ path, name string }{
-		{"/", "home"},
-		{"/seen", "seen"},
+		{"/", "subscribed"},
+		{"/followed?p=2", "followed"},
+		{"/history", "history"},
 		{"/channels", "channels"},
 		{"/watch/" + newestVideo, "watch"},
 		{"/channels/" + channelID, "channel"},

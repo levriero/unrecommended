@@ -157,13 +157,13 @@ func TestRunRecordsFetches(t *testing.T) {
 
 		synctest.Wait()
 
-		subs, err := s.Subscriptions(t.Context())
+		unseen, err := s.Unseen(t.Context(), store.Subscribed, time.Now(), 1, 100)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(subs) != 1 || subs[0].ID != newestVideo {
-			t.Errorf("Subscriptions() = %+v, want only %s", subs, newestVideo)
+		if len(unseen.Videos) != 1 || unseen.Videos[0].ID != newestVideo {
+			t.Errorf("Unseen() = %+v, want only %s", unseen.Videos, newestVideo)
 		}
 
 		good, err := s.Channel(t.Context(), goodChannel)
