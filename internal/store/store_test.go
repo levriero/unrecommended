@@ -854,8 +854,17 @@ func TestRemoveChannel(t *testing.T) {
 		t.Errorf("Video() of a removed channel's video error = %v, want ErrNotFound", err)
 	}
 
-	if err := s.RecordFetch(t.Context(), newFeed(chanA, "A")); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("RecordFetch() of a removed channel error = %v, want ErrNotFound", err)
+	for name, call := range map[string]func() error{
+		"RecordFetch":      func() error { return s.RecordFetch(t.Context(), newFeed(chanA, "A")) },
+		"RecordFetchError": func() error { return s.RecordFetchError(t.Context(), chanA, errors.New("GET feed: 404 Not Found")) },
+		"RecordDetails":    func() error { return s.RecordDetails(t.Context(), &feed.Details{ChannelID: chanA}) },
+		"NeedsDetails":     func() error { _, err := s.NeedsDetails(t.Context(), chanA); return err },
+		"SetTier":          func() error { return s.SetTier(t.Context(), chanA, store.Followed) },
+		"RemoveChannel":    func() error { return s.RemoveChannel(t.Context(), chanA) },
+	} {
+		if err := call(); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s() of a removed channel error = %v, want ErrNotFound", name, err)
+		}
 	}
 
 	for name, mark := range map[string]func(context.Context, string) error{"MarkSeen": s.MarkSeen, "MarkUnseen": s.MarkUnseen} {
@@ -916,6 +925,32 @@ func TestRestoreChannel(t *testing.T) {
 		if err := s.RestoreChannel(t.Context(), chanA); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("RestoreChannel() after Cleanup() error = %v, want ErrNotFound", err)
 		}
+	})
+}
+
+func TestCleanupKeepsVideosOfRemovedChannels(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A", video("backlog", day)), store.Subscribed)
+		recordFetch(t, s, newFeed(chanA, "A"))
+		time.Sleep(day)
+		removeChannel(t, s, chanA)
+		time.Sleep(day + time.Second)
+
+		if n, err := s.Cleanup(t.Context()); err != nil || n != 0 {
+			t.Errorf("Cleanup() = %d, %v, want nothing deleted", n, err)
+		}
+
+		if err := s.RestoreChannel(t.Context(), chanA); err != nil {
+			t.Fatal(err)
+		}
+
+		p, err := s.ChannelVideos(t.Context(), chanA, 1, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		checkVideos(t, "ChannelVideos", p.Videos, "backlog")
 	})
 }
 

@@ -1,4 +1,5 @@
 const oneOff = ["added", "moved", "removed"];
+let saving = false;
 
 document.addEventListener("submit", (event) => {
 	const form = event.target;
@@ -60,8 +61,8 @@ async function setSeen(video, seen) {
 }
 
 async function submitInPlace(form, submitter) {
-	if ("busy" in form.dataset) return;
-	form.dataset.busy = "";
+	if (saving) return;
+	saving = true;
 
 	try {
 		const response = await fetch(form.action, {
@@ -76,15 +77,18 @@ async function submitInPlace(form, submitter) {
 			document.querySelector(part).replaceWith(page.querySelector(part));
 		}
 		const toast = page.querySelector(".toast");
-		if (toast) {
-			document.body.append(toast);
-			toast.querySelector("button")?.focus({preventScroll: true});
-		}
+		if (toast) document.body.append(toast);
+		const channel = form.action.split("/").at(-2);
+		const next = document.querySelector(".toast button") ?? document.querySelector(`[popovertarget="options-${channel}"]`);
+		next?.focus({preventScroll: true});
 		hideOneOffsFromAddress(response.url);
 	} catch {
-		showError("Couldn’t save the change. Try again.");
+		const message = "Couldn’t save the change. Try again.";
+		const undo = form.closest(".toast");
+		if (undo) undo.querySelector("p").textContent = message;
+		else showError(message);
 	} finally {
-		delete form.dataset.busy;
+		saving = false;
 	}
 }
 

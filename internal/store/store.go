@@ -534,7 +534,8 @@ func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 			return err
 		}
 
-		res, err := tx.ExecContext(ctx, "DELETE FROM video WHERE in_feed = 0 AND seen_by = ? AND seen_at < ?", seenByApp, cutoff)
+		res, err := tx.ExecContext(ctx, "DELETE FROM video WHERE in_feed = 0 AND seen_by = ? AND seen_at < ? AND "+notRemoved,
+			seenByApp, cutoff)
 		if err != nil {
 			return err
 		}

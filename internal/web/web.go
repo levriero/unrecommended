@@ -303,6 +303,10 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 	l := newList(p, path, nil)
 	l.Empty = "This channel has no videos yet."
 
+	if p.Number > 1 {
+		path += "?p=" + strconv.Itoa(p.Number)
+	}
+
 	for _, v := range p.Videos {
 		l.Cards = append(l.Cards, card{Video: v, Return: r.URL.RequestURI() + "#video-" + v.ID})
 	}
@@ -411,17 +415,27 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path := "/channels"
-	if r.FormValue("return") == channelPath(id) {
+	path, query := "/channels", url.Values{"moved": {id}}
+	if from, err := url.Parse(r.FormValue("return")); err == nil && from.EscapedPath() == channelPath(id) {
 		path = channelPath(id)
+
+		if p := from.Query().Get("p"); p != "" {
+			query.Set("p", p)
+		}
 	}
 
-	http.Redirect(w, r, path+"?moved="+url.QueryEscape(id), http.StatusSeeOther) //nolint:gosec // path is /channels or an escaped path under it
+	http.Redirect(w, r, path+"?"+query.Encode(), http.StatusSeeOther) //nolint:gosec // path is /channels or an escaped path under it
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.Store.RemoveChannel(r.Context(), id); err != nil {
+
+	err := s.Store.RemoveChannel(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		_, err = s.Store.RemovedChannel(r.Context(), id)
+	}
+
+	if err != nil {
 		s.storeError(w, r, err)
 		return
 	}
@@ -430,7 +444,14 @@ func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) restoreChannel(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.RestoreChannel(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+
+	err := s.Store.RestoreChannel(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		_, err = s.Store.Channel(r.Context(), id)
+	}
+
+	if err != nil {
 		s.storeError(w, r, err)
 		return
 	}

@@ -532,9 +532,16 @@ func TestRemoveAndRestoreChannel(t *testing.T) {
 		t.Errorf("GET /watch/%s after its channel was removed = %d, want 404", newestVideo, resp.status)
 	}
 
-	resp = do(t, srv, http.MethodPost, "/channels/"+channelID+"/restore", url.Values{})
-	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
-		t.Fatalf("POST restore = %d to %q, want 303 to /channels", resp.status, resp.location)
+	resp = do(t, srv, http.MethodPost, "/channels/"+channelID+"/remove", url.Values{})
+	if want := "/channels?removed=" + channelID; resp.status != http.StatusSeeOther || resp.location != want {
+		t.Errorf("second POST remove = %d to %q, want 303 to %q", resp.status, resp.location, want)
+	}
+
+	for _, attempt := range []string{"first", "second"} {
+		resp := do(t, srv, http.MethodPost, "/channels/"+channelID+"/restore", url.Values{})
+		if resp.status != http.StatusSeeOther || resp.location != "/channels" {
+			t.Fatalf("%s POST restore = %d to %q, want 303 to /channels", attempt, resp.status, resp.location)
+		}
 	}
 
 	if got := listed(do(t, srv, http.MethodGet, "/", nil).body); !slices.Contains(got, newestVideo) {

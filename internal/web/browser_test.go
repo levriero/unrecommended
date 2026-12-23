@@ -639,7 +639,28 @@ func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
 		t.Errorf("after Move, the channel's tier is %q", got)
 	}
 
+	eval[bool](b, `window.realFetch = fetch; window.fetch = () => Promise.reject(new Error("offline")); true`)
+	step("a failed Undo", ".toast button", "Couldn’t save the change. Try again.")
+	eval[bool](b, `window.fetch = realFetch; true`)
 	step("Undo", ".toast button", "Channel 40 moved to Subscribed.")
+
+	eval[bool](b, `window.requests = 0; window.fetch = async (...args) => {
+		requests++;
+		await new Promise(resolve => window.release = resolve);
+		return realFetch(...args);
+	}; true`)
+	b.click(options(id(40)))
+	b.click(channelForm(id(40), "tier"))
+	b.click(options(id(41)))
+	b.click(channelForm(id(41), "remove"))
+
+	if got := eval[int](b, "requests"); got != 1 {
+		t.Errorf("a second change during the first sends %d requests, want 1", got)
+	}
+
+	eval[bool](b, `window.fetch = realFetch; release(); true`)
+	b.wait(`document.querySelector(".toast p")?.textContent === "Channel 40 moved to Followed."`)
+
 	b.click(options(id(41)))
 	step("Remove", channelForm(id(41), "remove"), "Channel 41 removed.")
 
@@ -649,8 +670,8 @@ func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
 
 	step("Undo", ".toast button", "")
 
-	if !b.has(options(id(41))) {
-		t.Error("Channels doesn't list the channel after Undo")
+	if !b.has(options(id(41)) + ":focus") {
+		t.Error("Undo doesn't list the channel again and focus its options button")
 	}
 }
 
@@ -682,6 +703,45 @@ func TestBrowserChannelPage(t *testing.T) {
 	b.wait(`location.pathname === "/channels" && location.search === ""`)
 	b.click(".toast button")
 	b.wait(fmt.Sprintf("!!document.querySelector(%q)", options(channelID)))
+}
+
+func TestBrowserMoveChannelFromSecondPage(t *testing.T) {
+	const id = "UClist00000000000000001"
+
+	srv := newServer(t, false)
+	addVideos(t, srv, id, "List", store.Subscribed, 120)
+	b := newBrowser(t, srv)
+	path := "/channels/" + id
+
+	b.open(path + "?p=2")
+	want := b.listed()
+
+	check := func(after string) {
+		t.Helper()
+
+		if got := b.listed(); !slices.Equal(got, want) {
+			t.Errorf("%s lists %q, want page 2: %q", after, got, want)
+		}
+	}
+
+	b.click(channelForm(id, "tier"))
+	b.wait(`document.querySelector(".toast p")?.textContent === "List moved to Followed."`)
+	check("Move")
+
+	if got := b.path(); got != path+"?p=2" {
+		t.Errorf("after Move, page is %q, want %q", got, path+"?p=2")
+	}
+
+	b.click(".toast button")
+	b.wait(`document.querySelector(".toast p")?.textContent === "List moved to Subscribed."`)
+	check("Undo")
+
+	b.setScriptsDisabled(true)
+	b.open(path + "?p=2")
+	b.followTo(channelForm(id, "tier"), path+"?moved="+id+"&p=2")
+	check("Move without JavaScript")
+	b.followTo(".toast button", path+"?moved="+id+"&p=2")
+	check("Undo without JavaScript")
 }
 
 func TestBrowserNavMarksCurrentPage(t *testing.T) {
