@@ -292,7 +292,14 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	l := newList(p, channelPath(c.ID), nil)
+	n, err := s.notice(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	path := channelPath(c.ID)
+	l := newList(p, path, nil)
 	l.Empty = "This channel has no videos yet."
 
 	for _, v := range p.Videos {
@@ -302,31 +309,25 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, channelTemplate, page{
 		Title:   c.Name,
 		Section: "/channels",
+		Path:    path,
+		Notice:  n,
 		Content: channelPage{Channel: c, List: l},
 	})
 }
 
-type channelsPage struct {
-	Channels []store.Channel
-	Added    *store.Channel
-	Error    string
-	URL      string
-	Tier     store.Tier
-}
-
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
-	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed}, r.FormValue("added"))
+	s.renderChannels(w, r, http.StatusOK, addForm{Tier: store.Subscribed})
 }
 
 func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
-	form := channelsPage{
+	form := addForm{
 		URL:  strings.TrimSpace(r.FormValue("url")),
 		Tier: store.Tier(r.FormValue("tier")),
 	}
 
 	fail := func(status int, msg string) {
 		form.Error = msg
-		s.renderChannels(w, r, status, form, "")
+		s.renderChannels(w, r, status, form)
 	}
 	if !form.Tier.Valid() {
 		fail(http.StatusBadRequest, "Choose Subscribed or Followed.")
@@ -335,7 +336,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 
 	id, err := s.Resolver.Resolve(r.Context(), form.URL)
 	if errors.Is(err, channelurl.ErrNotChannel) {
-		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's URL, such as https://www.youtube.com/@name.")
+		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's address, such as https://www.youtube.com/@name.")
 		return
 	}
 
@@ -403,12 +404,18 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.Store.SetTier(r.Context(), r.PathValue("id"), tier); err != nil {
+	id := r.PathValue("id")
+	if err := s.Store.SetTier(r.Context(), id, tier); err != nil {
 		s.storeError(w, r, err)
 		return
 	}
 
-	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+	path := "/channels"
+	if r.FormValue("return") == channelPath(id) {
+		path = channelPath(id)
+	}
+
+	http.Redirect(w, r, path, http.StatusSeeOther) //nolint:gosec // path is /channels or an escaped path under it
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
@@ -420,20 +427,65 @@ func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/channels", http.StatusSeeOther)
 }
 
-func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, content channelsPage, added string) {
-	var err error
-
-	content.Channels, err = s.Store.Channels(r.Context())
+func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, form addForm) {
+	channels, err := s.Store.Channels(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	if i := slices.IndexFunc(content.Channels, func(c store.Channel) bool { return c.ID == added }); i >= 0 {
-		content.Added = &content.Channels[i]
+	n, err := s.notice(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 
-	s.render(w, r, status, channelsTemplate, page{Title: "Channels", Section: "/channels", Content: content})
+	var (
+		subscribed, followed []store.Channel
+		lastChecked          time.Time
+	)
+
+	for _, c := range channels {
+		if c.LastSuccess.After(lastChecked) {
+			lastChecked = c.LastSuccess
+		}
+
+		if c.Tier == store.Followed {
+			followed = append(followed, c)
+		} else {
+			subscribed = append(subscribed, c)
+		}
+	}
+
+	s.render(w, r, status, channelsTemplate, page{
+		Title:   "Channels",
+		Section: "/channels",
+		Path:    "/channels",
+		Notice:  n,
+		Content: channelsPage{
+			Form:        form,
+			Sections:    []section{{store.Subscribed, subscribed}, {store.Followed, followed}},
+			LastChecked: lastChecked,
+		},
+	})
+}
+
+func (s *Server) notice(r *http.Request) (notice, error) {
+	id := r.URL.Query().Get("added")
+	if id == "" {
+		return notice{}, nil
+	}
+
+	c, err := s.Store.Channel(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		return notice{}, nil
+	}
+
+	if err != nil {
+		return notice{}, err
+	}
+
+	return notice{Text: fmt.Sprintf("%s added to %s.", c.Name, tierName(c.Tier)), Link: channelPath(c.ID)}, nil
 }
 
 func (s *Server) unseenCounts(ctx context.Context) (unseenCounts, error) {

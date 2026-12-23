@@ -28,6 +28,14 @@
 <main>
 {{template "main" .}}
 </main>
+{{if .Notice.Text}}
+{{with .Notice}}
+	<div class="toast" role="status">
+		<p>{{.Text}}</p>
+		{{if .Link}}<a href="{{.Link}}">View</a>{{end}}
+	</div>
+{{end}}
+{{end}}
 </body>
 </html>
 {{end}}

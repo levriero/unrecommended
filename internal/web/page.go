@@ -15,12 +15,13 @@ import (
 )
 
 var sharedTemplates = template.Must(template.New("").Funcs(template.FuncMap{
-	"ago":      func(t time.Time) string { return ago(t, time.Now()) },
-	"day":      func(t time.Time) string { return t.Format("2 January 2006") },
-	"duration": duration,
-	"picture":  newPicture,
-	"static":   staticPath,
-	"tier":     tierName,
+	"ago":            func(t time.Time) string { return ago(t, time.Now()) },
+	"channelActions": func(c store.Channel, returnTo string) channelActions { return channelActions{c, returnTo} },
+	"day":            func(t time.Time) string { return t.Format("2 January 2006") },
+	"duration":       duration,
+	"picture":        newPicture,
+	"static":         staticPath,
+	"tier":           tierName,
 }).ParseFS(templateFS, "templates/shared/*.html"))
 
 var (
@@ -38,6 +39,8 @@ type page struct {
 	Title   string
 	Section string
 	Path    string
+
+	Notice  notice
 	Content any
 
 	Unseen unseenCounts
@@ -48,6 +51,11 @@ type unseenCounts struct {
 	Followed   int `json:"followed"`
 }
 
+type notice struct {
+	Text string
+	Link string
+}
+
 type watchPage struct {
 	Video store.Video
 	More  []card
@@ -56,6 +64,28 @@ type watchPage struct {
 type channelPage struct {
 	Channel store.Channel
 	List    list
+}
+
+type channelActions struct {
+	Channel store.Channel
+	Path    string
+}
+
+type channelsPage struct {
+	Form        addForm
+	Sections    []section
+	LastChecked time.Time
+}
+
+type addForm struct {
+	URL   string
+	Tier  store.Tier
+	Error string
+}
+
+type section struct {
+	Tier     store.Tier
+	Channels []store.Channel
 }
 
 type list struct {

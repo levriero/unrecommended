@@ -480,6 +480,13 @@ func TestSetTier(t *testing.T) {
 			t.Errorf("after moving the channel to Followed, GET %s lists its video: %t, want %t", path, got, want)
 		}
 	}
+
+	page := "/channels/" + channelID
+
+	resp = do(t, srv, http.MethodPost, page+"/tier", url.Values{"tier": {"subscribed"}, "return": {page}})
+	if resp.status != http.StatusSeeOther || resp.location != page {
+		t.Errorf("POST tier from the channel's page = %d to %q, want 303 to %q", resp.status, resp.location, page)
+	}
 }
 
 func TestSetTierRejectsInvalidTier(t *testing.T) {
@@ -583,7 +590,7 @@ func TestChannelPage(t *testing.T) {
 	}
 }
 
-func TestChannelsShowsFetchError(t *testing.T) {
+func TestFetchErrorIsShown(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
@@ -591,9 +598,14 @@ func TestChannelsShowsFetchError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp := do(t, srv, http.MethodGet, "/channels", nil)
-	if resp.status != http.StatusOK || !strings.Contains(resp.body, "500 Internal Server Error") {
-		t.Errorf("GET /channels = %d, want 200 with the channel's error\n%s", resp.status, resp.body)
+	for path, want := range map[string]string{
+		"/channels":              "Not updating",
+		"/channels/" + channelID: "500 Internal Server Error",
+	} {
+		resp := do(t, srv, http.MethodGet, path, nil)
+		if resp.status != http.StatusOK || !strings.Contains(resp.body, want) {
+			t.Errorf("GET %s = %d, want 200 with %q\n%s", path, resp.status, want, resp.body)
+		}
 	}
 }
 

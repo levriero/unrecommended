@@ -1,0 +1,14 @@
+{{define "channel-actions" -}}
+<form method="post" action="/channels/{{.Channel.ID}}/tier">
+	<input type="hidden" name="return" value="{{.Path}}">
+	{{if eq .Channel.Tier "subscribed"}}
+		<button class="btn" name="tier" value="followed">Move to Followed</button>
+	{{else}}
+		<button class="btn" name="tier" value="subscribed">Move to Subscribed</button>
+	{{end}}
+</form>
+<a class="btn" href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube</a>
+<form method="post" action="/channels/{{.Channel.ID}}/remove" onsubmit="return confirm('Remove {{.Channel.Name}} and its videos?')">
+	<button class="btn">Remove</button>
+</form>
+{{end}}

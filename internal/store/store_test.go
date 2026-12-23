@@ -803,8 +803,8 @@ func TestDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if c.Picture != "https://example.com/a.jpg" {
-		t.Errorf("Channel() = %+v, want the first picture", c)
+	if c.Picture != "https://example.com/a.jpg" || c.Unseen != 1 {
+		t.Errorf("Channel() = %+v, want the first picture and 1 unseen video", c)
 	}
 }
 

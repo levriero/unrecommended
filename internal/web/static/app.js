@@ -16,6 +16,8 @@ window.addEventListener("pageshow", (event) => {
 const watched = document.querySelector("[data-watch]");
 if (watched && performance.getEntriesByType("navigation")[0]?.type === "navigate") setSeen(watched, true);
 
+hideAddedFromAddress();
+
 async function setSeen(video, seen) {
 	if ("busy" in video.dataset) return;
 	video.dataset.busy = "";
@@ -43,6 +45,12 @@ async function setSeen(video, seen) {
 	} finally {
 		delete video.dataset.busy;
 	}
+}
+
+function hideAddedFromAddress() {
+	const url = new URL(location.href);
+	url.searchParams.delete("added");
+	if (url.href !== location.href) history.replaceState(history.state, "", url);
 }
 
 function showError(message) {

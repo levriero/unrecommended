@@ -7,7 +7,7 @@
 		<p>{{tier .Channel.Tier}} · Checked {{template "time" .Channel.LastSuccess}}</p>
 	</div>
 	<div class="actions">
-		<a class="btn" href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube</a>
+		{{template "channel-actions" channelActions .Channel $.Path}}
 	</div>
 </header>
 {{with .Channel.LastError}}
