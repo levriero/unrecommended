@@ -357,8 +357,10 @@ func TestSetTier(t *testing.T) {
 	if got := channelTier(t, srv, channelID); got != store.Followed {
 		t.Errorf("after moving the channel to Followed, its tier is %q", got)
 	}
-	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / doesn't list %s after its channel moved to Followed", newestVideo)
+
+	_, following, _ := strings.Cut(do(t, srv, http.MethodGet, "/", nil).body, "<h2>Following</h2>")
+	if !strings.Contains(following, newestVideo) {
+		t.Errorf("GET / doesn't list %s under Following after its channel moved to Followed", newestVideo)
 	}
 
 	setTier(t, srv, channelID, store.Subscribed)

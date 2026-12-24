@@ -232,9 +232,10 @@ func TestOpenMarksExpiredFollowedVideosSeen(t *testing.T) {
 	}
 
 	path := createDatabase(t, string(script)+`
-		INSERT INTO video (id, channel_id, title, published_at, in_feed) VALUES
-			('expired', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Expired', unixepoch('now', '-16 days') * 1000, 1),
-			('recent', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Recent', unixepoch('now', '-14 days') * 1000, 1);`)
+		INSERT INTO video (id, channel_id, title, published_at, in_feed, seen_at, seen_by) VALUES
+			('expired', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Expired', unixepoch('now', '-16 days') * 1000, 1, NULL, NULL),
+			('watched', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Watched', unixepoch('now', '-16 days') * 1000, 1, unixepoch('now', '-1 day') * 1000, 'user'),
+			('recent', 'UCbbbbbbbbbbbbbbbbbbbbbb', 'Recent', unixepoch('now', '-14 days') * 1000, 1, NULL, NULL);`)
 
 	s, err := store.Open(t.Context(), path)
 	if err != nil {
@@ -249,7 +250,16 @@ func TestOpenMarksExpiredFollowedVideosSeen(t *testing.T) {
 
 	checkUnseen(t, s, store.Followed, "recent")
 	checkUnseen(t, s, store.Subscribed, "aaaaaaaaaa1")
-	checkRecentlySeen(t, s, "aaaaaaaaaa2")
+	checkRecentlySeen(t, s, "watched", "aaaaaaaaaa2")
+
+	v, err := s.Video(t.Context(), "expired")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if time.Since(v.SeenAt).Abs() > time.Minute {
+		t.Errorf("Video(expired).SeenAt = %v, want the time of the upgrade", v.SeenAt)
+	}
 }
 
 func openAndClose(t *testing.T, path string) {
@@ -377,12 +387,12 @@ func TestAddChannelLeavesNewestUnseen(t *testing.T) {
 		s := openStore(t)
 
 		_, err := s.AddChannel(t.Context(), newFeed(chanA, "A",
-			video("a3", 3*day), video("a1", day), video("a4", 4*day), video("a2", 2*day)), store.Subscribed, 3)
+			video("a3", 30*day), video("a1", day), video("a4", 40*day), video("a2", 20*day)), store.Followed, 3)
 		if err != nil {
 			t.Fatalf("AddChannel() error = %v", err)
 		}
 
-		checkUnseen(t, s, store.Subscribed, "a1", "a2", "a3")
+		checkUnseen(t, s, store.Followed, "a1", "a2", "a3")
 		checkRecentlySeen(t, s)
 
 		v, err := s.Video(t.Context(), "a4")
