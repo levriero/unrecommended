@@ -13,9 +13,10 @@
 <body>
 <nav>
 	<a class="brand" href="/">Unrecommended</a>
-	<a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Home</a>
-	<a href="/seen"{{if eq .Path "/seen"}} aria-current="page"{{end}}>Recently seen</a>
+	<a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Subscribed <small>{{.Unseen.Subscribed}}</small></a>
+	<a href="/followed"{{if eq .Path "/followed"}} aria-current="page"{{end}}>Followed <small>{{.Unseen.Followed}}</small></a>
 	<a href="/channels"{{if eq .Path "/channels"}} aria-current="page"{{end}}>Channels</a>
+	<a href="/history"{{if eq .Path "/history"}} aria-current="page"{{end}}>History</a>
 </nav>
 <main>
 {{end}}
@@ -33,6 +34,15 @@
 		{{template "card" .}}
 	{{end}}
 </div>
+{{end}}
+
+{{define "pages" -}}
+{{if or .After .Next}}
+	<p class="pages">
+		{{if .After}}<a href="?">First page</a>{{end}}
+		{{with .Next}}<a href="?after={{.}}">Next page</a>{{end}}
+	</p>
+{{end}}
 {{end}}
 
 {{define "card" -}}

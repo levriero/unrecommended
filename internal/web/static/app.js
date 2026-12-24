@@ -14,7 +14,11 @@ document.addEventListener("submit", (event) => {
 
 // Browsers can go back to a page as it was left, without asking the server.
 window.addEventListener("pageshow", (event) => {
-	if ((event.persisted || navigationType() === "back_forward") && document.querySelector("[data-video]")) location.reload();
+	if (!event.persisted && navigationType() !== "back_forward") return;
+
+	// Reloading would clear an address typed into the form.
+	if (document.querySelector(".add")) fetch("/").then((response) => response.text()).then(showCounts).catch(() => {});
+	else location.reload();
 });
 
 function navigationType() {
@@ -31,10 +35,10 @@ async function mark(button) {
 	const error = document.querySelector(".toast");
 	error.textContent = "";
 
-	// The server redirects after a change. fetch hides the status of a redirect
-	// that it doesn't follow, and gives the response this type instead.
-	const response = await fetch(button.formAction, {method: "POST", redirect: "manual"}).catch(() => null);
-	if (response?.type !== "opaqueredirect") {
+	const html = await fetch(button.formAction, {method: "POST"})
+		.then((response) => response.ok ? response.text() : null)
+		.catch(() => null);
+	if (html === null) {
 		error.textContent = "Couldn’t update the video. Try again.";
 		return;
 	}
@@ -43,4 +47,12 @@ async function mark(button) {
 	const seen = button.matches(".mark-seen");
 	video.toggleAttribute("data-seen", seen);
 	if (focused) video.querySelector(seen ? ".mark-unseen" : ".mark-seen").focus({preventScroll: true});
+	showCounts(html);
+}
+
+function showCounts(html) {
+	const counts = document.querySelectorAll("nav small");
+	new DOMParser().parseFromString(html, "text/html").querySelectorAll("nav small").forEach((count, i) => {
+		counts[i].textContent = count.textContent;
+	});
 }

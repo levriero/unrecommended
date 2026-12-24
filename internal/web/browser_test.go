@@ -390,13 +390,13 @@ func TestBrowserMarkSeenWithoutJavaScript(t *testing.T) {
 		t.Errorf("home page still shows %s after Mark seen", newestVideo)
 	}
 
-	b.followTo(`nav a[href="/seen"]`, "/seen")
-	b.screenshot("seen")
+	b.followTo(`nav a[href="/history"]`, "/history")
+	b.screenshot("history")
 	checkCardAction(t, b, newestVideo, unseenButton(newestVideo), "Mark unseen")
-	b.followTo(unseenButton(newestVideo), "/seen")
+	b.followTo(unseenButton(newestVideo), "/history")
 
-	if text := b.text("body"); !strings.Contains(text, "Nothing seen recently.") {
-		t.Errorf("empty Recently seen page doesn't say it is empty:\n%s", text)
+	if text := b.text("body"); !strings.Contains(text, "Nothing seen yet.") {
+		t.Errorf("empty History page doesn't say it is empty:\n%s", text)
 	}
 }
 
@@ -419,9 +419,10 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 	for _, tt := range []struct {
 		click, next string
 		seen        bool
+		unseen      string
 	}{
-		{seenButton(backlogVideo), unseenButton(backlogVideo), true},
-		{unseenButton(backlogVideo), seenButton(backlogVideo), false},
+		{seenButton(backlogVideo), unseenButton(backlogVideo), true, "14"},
+		{unseenButton(backlogVideo), seenButton(backlogVideo), false, "15"},
 	} {
 		b.typeInto(tt.click, "\r")
 		b.run(chromedp.WaitVisible(chromedp.CSS(tt.next)))
@@ -432,9 +433,60 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 			t.Errorf("after clicking %s, the page was reloaded or the focus isn't on %s", tt.click, tt.next)
 		}
 
+		if got := b.text(`nav a[href="/"] small`); got != tt.unseen {
+			t.Errorf("after clicking %s, the menu shows %s unseen videos, want %s", tt.click, got, tt.unseen)
+		}
+
 		if pos := eval[float64](b, "scrollY"); pos != before {
 			t.Errorf("clicking %s moved the page from %v to %v", tt.click, before, pos)
 		}
+	}
+}
+
+func TestBrowserPages(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 30)
+	b := newBrowser(t, srv)
+
+	b.open("/followed")
+	b.click(seenButton(ids[23]))
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[23]))))
+
+	if status := b.follow(`.pages a[href^="?after="]`); status != http.StatusOK {
+		t.Fatalf("Next page: status %d, want 200", status)
+	}
+
+	b.screenshot("last")
+
+	if !b.has(videoLink(ids[24])) || b.has(videoLink(ids[22])) {
+		t.Error("after marking the last video on page 1 seen, page 2 doesn't start with the video after it")
+	}
+
+	b.click(`.pages a[href="?"]`)
+	b.run(chromedp.WaitVisible(chromedp.CSS(videoLink(ids[0]))))
+	b.screenshot("first")
+}
+
+func TestBrowserBackToAddChannel(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 3)
+	b := newBrowser(t, srv)
+
+	const address = "https://www.youtube.com/@nobody"
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, address)
+	b.followTo(`nav a[href="/followed"]`, "/followed")
+	b.click(seenButton(ids[0]))
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
+	// chromedp waits for a load event and new nodes, and Chrome sends neither for
+	// a page it kept in memory.
+	eval[bool](b, `setTimeout(() => history.back()); true`)
+	time.Sleep(500 * time.Millisecond)
+
+	got := eval[[]string](b, `[document.querySelector("nav a[href='/followed'] small").textContent, document.querySelector("[name=url]")?.value]`)
+	if want := []string{"2", address}; !slices.Equal(got, want) {
+		t.Errorf("after going back, the unseen followed count and the form hold %q, want %q", got, want)
 	}
 }
 
@@ -777,8 +829,9 @@ func TestBrowserNavMarksCurrentPage(t *testing.T) {
 
 	b := newBrowser(t, srv)
 	for _, tt := range []struct{ path, link string }{
-		{"/", "Home"},
-		{"/seen", "Recently seen"},
+		{"/", "Subscribed 3"},
+		{"/followed", "Followed 0"},
+		{"/history", "History"},
 		{"/channels", "Channels"},
 		{"/channels/" + channelID, "Channels"},
 	} {
@@ -805,7 +858,7 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 	b.screenshot("home")
 
 	if b.has(`nav .brand[aria-current]`) {
-		t.Errorf("nav marks the brand as the current page, as well as Home")
+		t.Errorf("nav marks the brand as the current page, as well as Subscribed")
 	}
 }
 
@@ -817,7 +870,8 @@ func TestBrowserPhoneWidth(t *testing.T) {
 
 	for _, tt := range []struct{ path, name string }{
 		{"/", "home"},
-		{"/seen", "seen"},
+		{"/followed", "followed"},
+		{"/history", "history"},
 		{"/channels", "channels"},
 		{"/watch/" + newestVideo, "watch"},
 		{"/channels/" + channelID, "channel"},

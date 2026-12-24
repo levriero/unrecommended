@@ -1,4 +1,5 @@
-{{template "head" (page .Channel.Name "/channels")}}
+{{template "head" .}}
+{{with .Content}}
 <h2 class="who">
 	{{with .Channel.Picture}}
 		<img class="picture" src="{{.}}" width="48" height="48" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
@@ -10,11 +11,13 @@
 	<a href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube ↗</a>
 </p>
 {{with .Channel.LastError}}
-	<p class="failing">{{.}} (failing since {{ago $.Channel.FailingSince}})</p>
+	<p class="failing">{{.}} (failing since {{ago $.Content.Channel.FailingSince}})</p>
 {{end}}
 {{if .Videos}}
 	{{template "grid" .Videos}}
 {{else}}
-	<p class="empty">No videos yet.</p>
+	<p class="empty">{{if .After}}No more videos.{{else}}No videos yet.{{end}}</p>
+{{end}}
+{{template "pages" .}}
 {{end}}
 {{template "foot"}}

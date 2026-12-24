@@ -1,4 +1,5 @@
-{{template "head" (page "Channels" "/channels")}}
+{{template "head" .}}
+{{with .Content}}
 <h2>Add a channel</h2>
 {{with .Error}}
 	<p class="error">{{.}}</p>
@@ -34,7 +35,7 @@
 		</thead>
 		<tbody>
 			{{range $c := .Channels}}
-				<tr id="{{.ID}}"{{if and $.Added (eq .ID $.Added.ID)}} class="added"{{end}}>
+				<tr id="{{.ID}}"{{if and $.Content.Added (eq .ID $.Content.Added.ID)}} class="added"{{end}}>
 					<td class="name">
 						<a href="/channels/{{.ID}}">{{.Name}}</a>
 						<a class="youtube" href="https://www.youtube.com/channel/{{.ID}}" aria-label="Open {{.Name}} on YouTube">YouTube ↗</a>
@@ -64,5 +65,6 @@
 	</table>
 {{else}}
 	<p class="empty">No channels yet.</p>
+{{end}}
 {{end}}
 {{template "foot"}}
