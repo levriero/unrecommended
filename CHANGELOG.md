@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.0
+
+- Videos from followed channels stay on the home page until you've seen them, instead of disappearing 15 days after they were published.
+- Adding a followed channel shows its three newest videos, however old they are.
+- The database is upgraded the first time this version starts, and earlier versions can't open it afterwards. The upgrade marks followed videos older than 15 days as seen, so they don't all come back at once. To be able to go back, stop the app and copy its database before you upgrade.
+
 ## v0.2.0
 
 - Videos show their length and their channel's picture. The picture is on the channel's page too.
