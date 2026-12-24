@@ -292,8 +292,8 @@ func unseenButton(id string) string {
 func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
 	t.Helper()
 
-	if !visible(b, sel) {
-		t.Errorf("action on %s isn't visible", id)
+	if !visible(b, sel+" svg") {
+		t.Errorf("action on %s shows no icon", id)
 	}
 
 	if got := eval[string](b, fmt.Sprintf(`document.querySelector(%q).title`, sel)); got != want {
@@ -893,11 +893,15 @@ func TestBrowserMenuStaysInView(t *testing.T) {
 	b := newBrowser(t, srv)
 
 	b.open("/")
-	eval[bool](b, `scrollTo(0, document.body.scrollHeight); true`)
+	eval[bool](b, `scrollTo(0, 150); true`)
 	b.screenshot("scrolled")
 
-	if !inView(b, `document.querySelector("nav")`) {
-		t.Error("the menu isn't in view after scrolling down")
+	onTop := `[...document.querySelectorAll("nav a")].every(a => {
+		const r = a.getBoundingClientRect();
+		return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+	})`
+	if !eval[bool](b, onTop) {
+		t.Error("after scrolling down, the menu is out of view or covered by the videos")
 	}
 }
 
