@@ -30,8 +30,7 @@ var migrations = []string{
 	CREATE INDEX video_channel_id ON video (channel_id);`,
 
 	`ALTER TABLE channel ADD COLUMN picture TEXT NOT NULL DEFAULT '';
-	ALTER TABLE video ADD COLUMN length_seconds INTEGER;
-	ALTER TABLE video ADD COLUMN no_length_at INTEGER;`,
+	ALTER TABLE video ADD COLUMN length_seconds INTEGER NOT NULL DEFAULT 0;`,
 
 	`UPDATE video SET seen_at = unixepoch() * 1000, seen_by = 'app'
 	WHERE seen_at IS NULL

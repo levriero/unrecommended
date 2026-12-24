@@ -22,48 +22,46 @@
 
 {{define "foot" -}}
 </main>
+<p class="toast" role="alert"></p>
 </body>
 </html>
 {{end}}
 
 {{define "grid" -}}
-<ul class="grid">
+<div class="grid">
 	{{range .}}
 		{{template "card" .}}
 	{{end}}
-</ul>
+</div>
 {{end}}
 
 {{define "card" -}}
-<li class="card" id="video-{{.ID}}" data-video{{if .Seen}} data-seen{{end}}>
-	<a class="thumb" href="/watch/{{.ID}}" tabindex="-1" aria-hidden="true">
-		<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-		{{if .Length}}<span class="length">{{duration .Length}}</span>{{end}}
+<div class="card" data-video{{if .Seen}} data-seen{{end}}>
+	<a class="open" href="/watch/{{.ID}}">
+		<span class="thumb">
+			<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{if .Length}}
+				<span class="length">{{duration .Length}}</span>
+			{{end}}
+		</span>
+		<span class="title">{{.Title}}</span>
 	</a>
-	<h3><a class="title" href="/watch/{{.ID}}" title="{{.Title}}">{{.Title}}</a></h3>
 	<div class="footer">
 		<span class="meta">
-			{{template "picture" picture .ChannelPicture .ChannelName 24}}
+			{{with .ChannelPicture}}
+				<img class="picture" src="{{.}}" width="24" height="24" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{end}}
 			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
 			<span class="published">· {{ago .Published}}</span>
-			{{if .Length}}<span class="hidden">, length {{duration .Length}}</span>{{end}}
 		</span>
-		{{template "toggle" .}}
+		{{template "mark" .}}
 	</div>
-</li>
+</div>
 {{end}}
 
-{{define "toggle" -}}
-<form method="post" action="/videos/{{.ID}}/{{if .Seen}}unseen{{else}}seen{{end}}" data-toggle>
-	<input type="hidden" name="return" value="{{.Return}}">
-	<button class="mark"><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span><span class="hidden">: {{.Title}}</span></button>
+{{define "mark" -}}
+<form method="post">
+	<button class="mark-seen" formaction="/videos/{{.ID}}/seen" aria-label="Mark {{.Title}} seen">Mark seen</button>
+	<button class="mark-unseen" formaction="/videos/{{.ID}}/unseen" aria-label="Mark {{.Title}} unseen">Mark unseen</button>
 </form>
 {{end}}
-
-{{define "picture" -}}
-{{if .URL -}}
-	<img class="picture" src="{{.URL}}" width="{{.Size}}" height="{{.Size}}" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-{{- else -}}
-	<svg class="picture" width="{{.Size}}" height="{{.Size}}" viewBox="0 0 40 40" aria-hidden="true"><text x="20" y="20">{{.Initial}}</text></svg>
-{{- end}}
-{{- end}}

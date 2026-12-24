@@ -483,13 +483,13 @@ func TestNotFound(t *testing.T) {
 	ctx := t.Context()
 
 	for name, call := range map[string]func() error{
-		"Channel":       func() error { _, err := s.Channel(ctx, chanA); return err },
-		"Video":         func() error { _, err := s.Video(ctx, "nope"); return err },
-		"SetTier":       func() error { return s.SetTier(ctx, chanA, store.Followed) },
-		"Remove":        func() error { return s.RemoveChannel(ctx, chanA) },
-		"RecordFetch":   func() error { return s.RecordFetch(ctx, newFeed(chanA, "A")) },
-		"NeedsDetails":  func() error { _, err := s.NeedsDetails(ctx, chanA); return err },
-		"RecordDetails": func() error { return s.RecordDetails(ctx, &feed.Details{ChannelID: chanA}) },
+		"Channel":     func() error { _, err := s.Channel(ctx, chanA); return err },
+		"Video":       func() error { _, err := s.Video(ctx, "nope"); return err },
+		"SetTier":     func() error { return s.SetTier(ctx, chanA, store.Followed) },
+		"Remove":      func() error { return s.RemoveChannel(ctx, chanA) },
+		"RecordFetch": func() error { return s.RecordFetch(ctx, newFeed(chanA, "A")) },
+		"SetPicture":  func() error { return s.SetPicture(ctx, chanA, "https://example.com/a") },
+		"SetLength":   func() error { return s.SetLength(ctx, "nope", time.Minute) },
 		"RecordFetchError": func() error {
 			return s.RecordFetchError(ctx, chanA, errors.New("boom"))
 		},
@@ -677,95 +677,57 @@ func TestChannelVideos(t *testing.T) {
 	checkVideos(t, "ChannelVideos of an unknown channel", list("UCnope"))
 }
 
-func TestDetails(t *testing.T) {
+func TestSetPicture(t *testing.T) {
 	s := openStore(t)
 	addChannel(t, s, newFeed(chanA, "A", video("v1", day)), store.Subscribed)
 
-	checkNeeds := func(when string, want bool) {
-		t.Helper()
-
-		got, err := s.NeedsDetails(t.Context(), chanA)
-		if err != nil {
-			t.Fatalf("NeedsDetails() %s error = %v", when, err)
-		}
-
-		if got != want {
-			t.Errorf("NeedsDetails() %s = %t, want %t", when, got, want)
-		}
-	}
-	record := func(d *feed.Details) {
-		t.Helper()
-
-		if err := s.RecordDetails(t.Context(), d); err != nil {
-			t.Fatalf("RecordDetails() error = %v", err)
-		}
-	}
-
-	checkNeeds("for a new channel", true)
-	record(&feed.Details{ChannelID: chanA, Picture: "https://example.com/a.jpg", Lengths: map[string]time.Duration{
-		"v1": 90 * time.Second, "unknown": time.Hour,
-	}})
-	checkNeeds("after RecordDetails", false)
-
-	v, err := s.Video(t.Context(), "v1")
-	if err != nil {
+	const picture = "https://example.com/a"
+	if err := s.SetPicture(t.Context(), chanA, picture); err != nil {
 		t.Fatal(err)
 	}
-
-	if v.Length != 90*time.Second || v.ChannelPicture != "https://example.com/a.jpg" {
-		t.Errorf("Video() = %+v, want the recorded length and picture", v)
-	}
-
-	recordFetch(t, s, newFeed(chanA, "A", video("v2", time.Hour), video("v1", day)))
-	checkNeeds("after a new video", true)
-	record(&feed.Details{ChannelID: chanA, Lengths: map[string]time.Duration{"v2": time.Minute}})
-	checkNeeds("after its length is recorded", false)
 
 	c, err := s.Channel(t.Context(), chanA)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if c.Picture != "https://example.com/a.jpg" {
-		t.Errorf("Channel() = %+v, want the first picture", c)
+	v, err := s.Video(t.Context(), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c.Picture != picture || v.ChannelPicture != picture {
+		t.Errorf("channel has picture %q and its video %q, want %q for both", c.Picture, v.ChannelPicture, picture)
 	}
 }
 
-func TestNeedsDetailsWaitsForVideosWithoutLength(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := openStore(t)
-		addChannel(t, s, newFeed(chanA, "A", video("short", day)), store.Subscribed)
+func TestVideosWithoutLength(t *testing.T) {
+	s := openStore(t)
+	addChannel(t, s, newFeed(chanA, "A", video("gone", 3*day), video("old", 2*day)), store.Subscribed)
+	addChannel(t, s, newFeed(chanB, "B", video("other", day)), store.Subscribed)
+	recordFetch(t, s, newFeed(chanA, "A", video("old", 2*day), video("known", day), video("new", time.Hour)))
 
-		record := func() {
-			t.Helper()
+	if err := s.SetLength(t.Context(), "known", 90*time.Second); err != nil {
+		t.Fatal(err)
+	}
 
-			if err := s.RecordDetails(t.Context(), &feed.Details{ChannelID: chanA, Picture: "https://example.com/a.jpg"}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		check := func(when string, want bool) {
-			t.Helper()
+	videos, err := s.VideosWithoutLength(t.Context(), chanA)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-			if got, err := s.NeedsDetails(t.Context(), chanA); err != nil || got != want {
-				t.Errorf("NeedsDetails() %s = %t, %v, want %t", when, got, err, want)
-			}
-		}
+	if len(videos) != 2 || videos[0].ID != "new" || videos[1].ID != "old" {
+		t.Errorf("VideosWithoutLength() = %+v, want new and old", videos)
+	}
 
-		record()
-		time.Sleep(day - time.Second)
-		check("less than 24 hours after finding no length", false)
+	v, err := s.Video(t.Context(), "known")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-		recordFetch(t, s, newFeed(chanA, "A", video("new", 30*time.Minute), video("short", day)))
-		check("after a new video", true)
-		record()
-		check("after finding no length for a video from half an hour ago", true)
-		time.Sleep(30 * time.Minute)
-		record()
-		check("after finding no length for that one either", false)
-
-		time.Sleep(day)
-		check("24 hours later", true)
-	})
+	if v.Length != 90*time.Second {
+		t.Errorf("Length = %v, want 1m30s", v.Length)
+	}
 }
 
 func TestSetTier(t *testing.T) {

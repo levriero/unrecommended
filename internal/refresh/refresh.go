@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/levriero/unrecommended/internal/details"
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -18,14 +20,16 @@ const (
 	cleanupInterval = 48 * time.Hour
 )
 
-// A Refresher fetches channel feeds and cleans up the store. Store and Feeds
-// must be set before Run is called.
+// A Refresher fetches channel feeds and cleans up the store. Store, Feeds and
+// YouTube must be set before Run is called.
 type Refresher struct {
-	Store *store.Store
-	Feeds *feed.Client
+	Store   *store.Store
+	Feeds   *feed.Client
+	YouTube *youtube.Client
 
-	// Logger records failed fetches and a summary of each refresh and
-	// cleanup. If it is nil, Run uses slog.Default().
+	// Logger records failed fetches, failed updates of channels' details and a
+	// summary of each refresh and cleanup. If it is nil, Run uses
+	// slog.Default().
 	Logger *slog.Logger
 }
 
@@ -36,10 +40,9 @@ type Refresher struct {
 // it and Run skips any that would have started in the meantime.
 //
 // A refresh fetches the channels one at a time and records each result with
-// Store.RecordFetch or Store.RecordFetchError. After the last channel's feed,
-// it fetches the details of each channel that Store.NeedsDetails asks for. A
-// failure to fetch those is logged and doesn't count as a failed fetch of the
-// channel. When ctx is done, Run stops without recording the fetch in progress.
+// Store.RecordFetch or Store.RecordFetchError. It then calls details.Update for
+// each channel, and logs any error without counting it as a failed fetch. When
+// ctx is done, Run stops without recording the fetch in progress.
 func (r *Refresher) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
@@ -102,39 +105,17 @@ func (r *Refresher) refresh(ctx context.Context) {
 	}
 
 	for _, c := range channels {
-		if err := r.refreshDetails(ctx, c.ID); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
+		err := details.Update(ctx, r.Store, r.YouTube, c)
+		if ctx.Err() != nil {
+			return
+		}
 
-			r.logger().Warn("refresh: details", "channel", c.ID, "name", c.Name, "err", err)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			r.logger().Warn("refresh: updating details", "channel", c.ID, "name", c.Name, "err", err)
 		}
 	}
 
 	r.logger().Info("refresh: done", "channels", len(channels), "failed", failed)
-}
-
-func (r *Refresher) refreshDetails(ctx context.Context, id string) error {
-	needs, err := r.Store.NeedsDetails(ctx, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
-
-	if err != nil || !needs {
-		return err
-	}
-
-	d, err := r.Feeds.FetchDetails(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	err = r.Store.RecordDetails(ctx, d)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
-
-	return err
 }
 
 func (r *Refresher) cleanup(ctx context.Context) {
