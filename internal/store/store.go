@@ -1,6 +1,6 @@
 // Package store keeps the app's channels and videos in a SQLite database.
 //
-// Methods that depend on the time, such as Following and Cleanup, read the
+// Methods that depend on the time, such as MarkSeen and Cleanup, read the
 // current time themselves. The store keeps times to the millisecond and
 // returns them in UTC. A method that returns an error has changed nothing in
 // the database.
@@ -21,10 +21,6 @@ import (
 )
 
 const (
-	// FollowWindow is how long a followed channel's videos stay on the home
-	// page after they are published.
-	FollowWindow = 15 * 24 * time.Hour
-
 	seenRetention = 48 * time.Hour
 
 	seenByUser = "user"
@@ -35,16 +31,13 @@ const (
 // they are given doesn't exist.
 var ErrNotFound = errors.New("not found")
 
-// A Tier decides how long a channel's videos stay on the home page.
+// A Tier decides which of the home page's lists shows a channel's unseen videos.
 type Tier string
 
+// The tiers a channel can have.
 const (
-	// Subscribed channels' videos stay on the home page until they are seen.
 	Subscribed Tier = "subscribed"
-	// Followed channels' videos stay on the home page until they are seen or
-	// until FollowWindow has passed since they were published, whichever
-	// comes first.
-	Followed Tier = "followed"
+	Followed   Tier = "followed"
 )
 
 // Valid reports whether t is Subscribed or Followed.
@@ -151,9 +144,7 @@ func (s *Store) Close() error {
 // and treats f as the channel's latest successful fetch. It stores as unseen
 // the given number of f's videos, taking the most recently published first,
 // and stores the rest as seen, so that a new channel's older videos stay off
-// the home page. For a followed channel, it stores as unseen only those
-// published within FollowWindow. If unseen is 0 or less, it stores them all
-// as seen.
+// the home page. If unseen is 0 or less, it stores them all as seen.
 //
 // AddChannel returns an error if tier isn't Subscribed or Followed, and an
 // error wrapping a *DuplicateChannelError if the store already has the
@@ -186,14 +177,6 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen 
 			return b.Published.Compare(a.Published)
 		})
 		unseen = min(max(unseen, 0), len(videos))
-
-		if tier == Followed {
-			cutoff := now.Add(-FollowWindow)
-
-			if i := slices.IndexFunc(videos[:unseen], func(v feed.Video) bool { return v.Published.Before(cutoff) }); i >= 0 {
-				unseen = i
-			}
-		}
 
 		if err := putVideos(ctx, tx, f.ChannelID, videos[:unseen], sql.Null[int64]{}); err != nil {
 			return err
@@ -245,48 +228,15 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	return channels, nil
 }
 
-// SetTier moves the channel with the given ID to tier. When it moves a
-// followed channel to Subscribed, it marks the channel's unseen videos that
-// are older than FollowWindow as seen, so that videos that had dropped off the
-// home page don't reappear. Those videos aren't listed by RecentlySeen. If the
-// channel already has the tier, SetTier changes nothing.
-//
-// SetTier returns an error if tier isn't Subscribed or Followed, and an error
-// wrapping ErrNotFound if the store doesn't have the channel.
+// SetTier moves the channel with the given ID to tier. It returns an error if
+// tier isn't Subscribed or Followed, and an error wrapping ErrNotFound if the
+// store doesn't have the channel.
 func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 	if !tier.Valid() {
 		return fmt.Errorf("store: set tier of %s: invalid tier %q", id, tier)
 	}
 
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var old Tier
-
-		err := tx.QueryRowContext(ctx, "SELECT tier FROM channel WHERE id = ?", id).Scan(&old)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-
-		if err != nil || old == tier {
-			return err
-		}
-
-		if _, err := tx.ExecContext(ctx, "UPDATE channel SET tier = ? WHERE id = ?", tier, id); err != nil {
-			return err
-		}
-
-		if tier != Subscribed {
-			return nil
-		}
-
-		now := time.Now()
-		_, err = tx.ExecContext(ctx, `
-			UPDATE video SET seen_at = ?, seen_by = ?
-			WHERE channel_id = ? AND seen_at IS NULL AND published_at < ?`,
-			now.UnixMilli(), seenByApp, id, now.Add(-FollowWindow).UnixMilli())
-
-		return err
-	})
-	if err != nil {
+	if err := execOne(ctx, s.db, "UPDATE channel SET tier = ? WHERE id = ?", tier, id); err != nil {
 		return fmt.Errorf("store: set tier of %s: %w", id, err)
 	}
 
@@ -421,29 +371,14 @@ func (s *Store) Video(ctx context.Context, id string) (Video, error) {
 	return videos[0], nil
 }
 
-// Subscriptions returns the unseen videos from subscribed channels, newest
-// first.
-func (s *Store) Subscriptions(ctx context.Context) ([]Video, error) {
+// Unseen returns the unseen videos from the channels in tier, newest first.
+func (s *Store) Unseen(ctx context.Context, tier Tier) ([]Video, error) {
 	videos, err := s.videos(ctx, `
 		WHERE c.tier = ? AND v.seen_at IS NULL
 		ORDER BY v.published_at DESC, v.id`,
-		Subscribed)
+		tier)
 	if err != nil {
-		return nil, fmt.Errorf("store: subscriptions: %w", err)
-	}
-
-	return videos, nil
-}
-
-// Following returns the unseen videos from followed channels that were
-// published within FollowWindow, newest first.
-func (s *Store) Following(ctx context.Context) ([]Video, error) {
-	videos, err := s.videos(ctx, `
-		WHERE c.tier = ? AND v.seen_at IS NULL AND v.published_at >= ?
-		ORDER BY v.published_at DESC, v.id`,
-		Followed, time.Now().Add(-FollowWindow).UnixMilli())
-	if err != nil {
-		return nil, fmt.Errorf("store: following: %w", err)
+		return nil, fmt.Errorf("store: unseen %s videos: %w", tier, err)
 	}
 
 	return videos, nil
@@ -487,8 +422,7 @@ func (s *Store) MarkSeen(ctx context.Context, id string) error {
 }
 
 // MarkUnseen clears the seen time of the video with the given ID. The video
-// leaves RecentlySeen and returns to the home page if its channel's tier would
-// still show it.
+// leaves RecentlySeen and returns to the home page.
 func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 	if err := execOne(ctx, s.db, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id); err != nil {
 		return fmt.Errorf("store: mark %s unseen: %w", id, err)
@@ -498,19 +432,11 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 }
 
 // Cleanup deletes each video that its channel's latest successful fetch
-// didn't list, if the video was seen more than 48 hours ago or its channel is
-// followed and it was published more than FollowWindow ago. Cleanup returns
+// didn't list, if the video was seen more than 48 hours ago. Cleanup returns
 // the number of videos it deleted.
 func (s *Store) Cleanup(ctx context.Context) (int64, error) {
-	now := time.Now()
-
-	res, err := s.db.ExecContext(ctx, `
-		DELETE FROM video
-		WHERE in_feed = 0 AND (
-			seen_at < ?
-			OR (published_at < ? AND channel_id IN (SELECT id FROM channel WHERE tier = ?))
-		)`,
-		now.Add(-seenRetention).UnixMilli(), now.Add(-FollowWindow).UnixMilli(), Followed)
+	res, err := s.db.ExecContext(ctx, "DELETE FROM video WHERE in_feed = 0 AND seen_at < ?",
+		time.Now().Add(-seenRetention).UnixMilli())
 	if err != nil {
 		return 0, fmt.Errorf("store: cleanup: %w", err)
 	}

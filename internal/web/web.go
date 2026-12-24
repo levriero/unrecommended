@@ -79,8 +79,7 @@ type Server struct {
 	AllowedHosts []string
 
 	// Dev makes all of a newly added channel's videos unseen, instead of
-	// only its 3 most recent. A followed channel's videos older than
-	// store.FollowWindow are still stored as seen.
+	// only its 3 most recent.
 	Dev bool
 }
 
@@ -178,13 +177,13 @@ func safeHost(host string) bool {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	subs, err := s.Store.Subscriptions(r.Context())
+	subs, err := s.Store.Unseen(r.Context(), store.Subscribed)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	following, err := s.Store.Following(r.Context())
+	following, err := s.Store.Unseen(r.Context(), store.Followed)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
