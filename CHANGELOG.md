@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.0
+
+- Subscribed and followed videos have separate pages, with 24 videos per page. The menu shows how many unseen videos each has.
+- Recently seen is now History, and keeps every video you watch or mark as seen instead of deleting it after 48 hours, so the database grows over time. Its address is `/history` instead of `/seen`.
+- A channel's page also shows 24 videos at a time.
+
 ## v0.4.0
 
 - Videos from followed channels stay on the home page until you've seen them, instead of disappearing 15 days after they were published.
