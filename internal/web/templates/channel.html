@@ -7,11 +7,11 @@
 	{{.Channel.Name}}
 </h2>
 <p class="meta">
-	{{.Channel.Tier}} · refreshed {{ago .Channel.LastSuccess}} ·
+	{{.Channel.Tier}} · refreshed {{template "time" .Channel.LastSuccess}} ·
 	<a href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube ↗</a>
 </p>
 {{with .Channel.LastError}}
-	<p class="failing">{{.}} (failing since {{ago $.Content.Channel.FailingSince}})</p>
+	<p class="failing">{{.}} (failing since {{template "time" $.Content.Channel.FailingSince}})</p>
 {{end}}
 {{if .Videos}}
 	{{template "grid" .Videos}}

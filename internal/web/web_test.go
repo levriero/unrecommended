@@ -154,7 +154,7 @@ func TestAddChannel(t *testing.T) {
 		t.Errorf("GET / lists %s, which is older than the 3 newest videos in the feed when the channel was added", backlogVideo)
 	}
 
-	for _, want := range []string{">12:53</span>", `src="https://yt3.googleusercontent.com/`} {
+	for _, want := range []string{">12:53</span>", `src="https://yt3.googleusercontent.com/`, `title="6 May 2020"`} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET / after adding a channel doesn't contain %q\n%s", want, resp.body)
 		}

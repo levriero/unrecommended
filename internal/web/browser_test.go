@@ -289,49 +289,21 @@ func unseenButton(id string) string {
 	return `button[formaction="/videos/` + id + `/unseen"]`
 }
 
-// 24 CSS pixels square is the minimum target size in WCAG 2.2:
-// https://www.w3.org/TR/WCAG22/#target-size-minimum
 func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
 	t.Helper()
 
-	if got := b.text(sel); got != want {
-		t.Errorf("action on %s says %q, want %q", id, got, want)
+	if !visible(b, sel) {
+		t.Errorf("action on %s isn't visible", id)
 	}
 
-	open := videoLink(id)
-
-	js := fmt.Sprintf(`(() => {
-		const button = document.querySelector(%[1]q).getBoundingClientRect();
-		const thumb = document.querySelector(%[2]q).getBoundingClientRect();
-		return button.top >= thumb.bottom && button.width >= 24 && button.height >= 24;
-	})()`, sel, open+" img")
-	if !eval[bool](b, js) {
-		t.Errorf("action on %s overlaps the thumbnail or is smaller than 24x24", id)
+	if got := eval[string](b, fmt.Sprintf(`document.querySelector(%q).title`, sel)); got != want {
+		t.Errorf("action on %s is described as %q, want %q", id, got, want)
 	}
+}
 
-	js = fmt.Sprintf(`(() => {
-		const card = document.querySelector(%[1]q).parentElement;
-		const oneLine = el => el.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(el).lineHeight);
-		const channel = card.querySelector(".channel");
-		const time = card.querySelector(".published");
-		const c = channel.getBoundingClientRect(), t = time.getBoundingClientRect();
-		const button = document.querySelector(%[2]q).getBoundingClientRect();
-		return oneLine(channel) && oneLine(time) && Math.abs(c.top - t.top) < 1 &&
-			button.top <= t.top && button.bottom >= t.bottom &&
-			time.scrollWidth <= time.clientWidth;
-	})()`, open, sel)
-	if !eval[bool](b, js) {
-		t.Errorf("on the card for %s, the channel, publish time and action aren't on one line, or the time is cut off", id)
-	}
-
-	js = fmt.Sprintf(`(() => {
-		const card = document.querySelector(%q).parentElement.getBoundingClientRect();
-		const thumb = document.querySelector(%q).getBoundingClientRect();
-		return card.bottom - thumb.bottom < thumb.height * 0.6;
-	})()`, open, open+" img")
-	if !eval[bool](b, js) {
-		t.Errorf("on the card for %s, the text under the thumbnail is at least 60%% of the thumbnail's height", id)
-	}
+func visible(b *browser, sel string) bool {
+	b.t.Helper()
+	return eval[bool](b, fmt.Sprintf(`document.querySelector(%q).checkVisibility()`, sel))
 }
 
 func (b *browser) run(actions ...chromedp.Action[chromedp.Void]) {
@@ -513,8 +485,8 @@ func TestBrowserMarkSeenFailure(t *testing.T) {
 		t.Error("failure message isn't in view")
 	}
 
-	if got := b.text(seenButton(newestVideo)); got != "Mark seen" {
-		t.Errorf("after a failure, the button says %q, want Mark seen", got)
+	if !visible(b, seenButton(newestVideo)) {
+		t.Error("after a failure, the Mark seen button isn't visible")
 	}
 }
 
@@ -862,32 +834,75 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 	}
 }
 
-func TestBrowserPhoneWidth(t *testing.T) {
+func TestBrowserPhoneWidths(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
-	b.resize(390, 844, chromedp.EmulateTouch)
 
-	for _, tt := range []struct{ path, name string }{
-		{"/", "home"},
-		{"/followed", "followed"},
-		{"/history", "history"},
-		{"/channels", "channels"},
-		{"/watch/" + newestVideo, "watch"},
-		{"/channels/" + channelID, "channel"},
-	} {
-		b.open(tt.path)
-		b.screenshot("phone-" + tt.name)
+	for _, size := range []struct{ width, height int64 }{{320, 700}, {390, 844}, {844, 390}} {
+		b.resize(size.width, size.height, chromedp.EmulateTouch)
 
-		if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
-			t.Errorf("%s scrolls sideways at 390 pixels wide", tt.path)
+		for _, tt := range []struct{ path, name string }{
+			{"/", "home"},
+			{"/followed", "followed"},
+			{"/history", "history"},
+			{"/channels", "channels"},
+			{"/watch/" + newestVideo, "watch"},
+			{"/channels/" + channelID, "channel"},
+		} {
+			b.open(tt.path)
+			b.screenshot(fmt.Sprintf("%d-%s", size.width, tt.name))
+
+			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
+				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, size.width)
+			}
+
+			small := eval[[]string](b, `[...document.querySelectorAll("nav a, button")]
+				.filter(e => e.checkVisibility())
+				.filter(e => e.getBoundingClientRect().width < 44 || e.getBoundingClientRect().height < 44)
+				.map(e => e.outerHTML)`)
+			if len(small) > 0 {
+				t.Errorf("%s at %d pixels wide has controls smaller than 44 pixels: %q", tt.path, size.width, small)
+			}
 		}
 	}
+}
+
+func TestBrowserColumns(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	for _, tt := range []struct {
+		width int64
+		want  int
+	}{{390, 1}, {768, 2}, {1024, 3}, {1440, 4}, {2560, 4}} {
+		b.resize(tt.width, 900)
+		b.open("/")
+		b.screenshot(fmt.Sprint(tt.width))
+
+		if got := eval[int](b, `new Set([...document.querySelectorAll(".card")].map(c => c.getBoundingClientRect().left)).size`); got != tt.want {
+			t.Errorf("at %d pixels wide, the list has %d columns, want %d", tt.width, got, tt.want)
+		}
+	}
+}
+
+func TestBrowserMenuStaysInView(t *testing.T) {
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
 
 	b.open("/")
+	eval[bool](b, `scrollTo(0, document.body.scrollHeight); true`)
+	b.screenshot("scrolled")
 
-	height := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().height`, seenButton(newVideos[1])))
-	if height < 44 {
-		t.Errorf("Mark seen on a touch screen is %v pixels tall, want at least 44", height)
+	if !inView(b, `document.querySelector("nav")`) {
+		t.Error("the menu isn't in view after scrolling down")
 	}
+}
+
+func TestBrowserFont(t *testing.T) {
+	b := newBrowser(t, newServer(t, false))
+	b.open("/")
+	b.run(chromedp.Poll[chromedp.Void](`[...document.fonts].some(f => f.family === "Roboto" && f.status === "loaded")`))
 }

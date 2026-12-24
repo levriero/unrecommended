@@ -42,9 +42,9 @@
 					</td>
 					<td class="tier">{{.Tier}}</td>
 					<td class="refreshed">
-						{{ago .LastSuccess}}
+						{{template "time" .LastSuccess}}
 						{{with .LastError}}
-							<span class="failing">{{.}} (failing since {{ago $c.FailingSince}})</span>
+							<span class="failing">{{.}} (failing since {{template "time" $c.FailingSince}})</span>
 						{{end}}
 					</td>
 					<td class="actions">

@@ -4,7 +4,7 @@
 	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
 	<h2>{{.Title}}</h2>
 	<p class="meta">
-		{{.ChannelName}} · {{ago .Published}} ·
+		{{.ChannelName}} · {{template "time" .Published}} ·
 		<a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube ↗</a>
 	</p>
 	{{template "mark" .}}

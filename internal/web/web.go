@@ -425,6 +425,8 @@ func duration(d time.Duration) string {
 }
 
 func ago(t, now time.Time) string {
+	const day = 24 * time.Hour
+
 	d := now.Sub(t)
 
 	var (
@@ -437,14 +439,16 @@ func ago(t, now time.Time) string {
 		return "just now"
 	case d < time.Hour:
 		n, unit = int(d/time.Minute), "minute"
-	case d < 24*time.Hour:
+	case d < day:
 		n, unit = int(d/time.Hour), "hour"
-	case d < 30*24*time.Hour:
-		n, unit = int(d/(24*time.Hour)), "day"
-	case d < 12*30*24*time.Hour:
-		n, unit = int(d/(30*24*time.Hour)), "month"
+	case d < 14*day:
+		n, unit = int(d/day), "day"
+	case d < 60*day:
+		n, unit = int(d/(7*day)), "week"
+	case d < 12*30*day:
+		n, unit = int(d/(30*day)), "month"
 	default:
-		n, unit = max(int(d/(365*24*time.Hour)), 1), "year"
+		n, unit = max(int(d/(365*day)), 1), "year"
 	}
 
 	if n != 1 {
