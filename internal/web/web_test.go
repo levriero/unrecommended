@@ -444,7 +444,7 @@ func TestChannelLinks(t *testing.T) {
 
 func TestChannelPage(t *testing.T) {
 	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Followed)
+	addChannel(t, srv, channelURL, store.Subscribed)
 
 	path := "/channels/" + channelID
 

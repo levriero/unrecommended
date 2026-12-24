@@ -177,13 +177,13 @@ func safeHost(host string) bool {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	subs, err := s.Store.Subscriptions(r.Context())
+	subs, err := s.Store.Unseen(r.Context(), store.Subscribed)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	following, err := s.Store.Following(r.Context())
+	following, err := s.Store.Unseen(r.Context(), store.Followed)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

@@ -9,8 +9,7 @@
 //
 // The -dev flag runs a development instance alongside the normal one: it
 // serves on port 8081, keeps its state in unrecommended-dev.db, and leaves
-// unseen every video already in a new channel's feed that could appear on the
-// home page.
+// unseen every video already in a new channel's feed.
 //
 // The -healthcheck flag requests the home page of the instance running on this
 // machine and exits with status 1 if it does not answer 200 OK.

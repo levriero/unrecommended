@@ -31,10 +31,10 @@ const (
 // they are given doesn't exist.
 var ErrNotFound = errors.New("not found")
 
-// A Tier is the list that a channel's videos appear in until they are seen.
+// A Tier decides which of the home page's lists shows a channel's unseen videos.
 type Tier string
 
-// The tiers.
+// The tiers a channel can have.
 const (
 	Subscribed Tier = "subscribed"
 	Followed   Tier = "followed"
@@ -371,28 +371,14 @@ func (s *Store) Video(ctx context.Context, id string) (Video, error) {
 	return videos[0], nil
 }
 
-// Subscriptions returns the unseen videos from subscribed channels, newest
-// first.
-func (s *Store) Subscriptions(ctx context.Context) ([]Video, error) {
+// Unseen returns the unseen videos from the channels in tier, newest first.
+func (s *Store) Unseen(ctx context.Context, tier Tier) ([]Video, error) {
 	videos, err := s.videos(ctx, `
 		WHERE c.tier = ? AND v.seen_at IS NULL
 		ORDER BY v.published_at DESC, v.id`,
-		Subscribed)
+		tier)
 	if err != nil {
-		return nil, fmt.Errorf("store: subscriptions: %w", err)
-	}
-
-	return videos, nil
-}
-
-// Following returns the unseen videos from followed channels, newest first.
-func (s *Store) Following(ctx context.Context) ([]Video, error) {
-	videos, err := s.videos(ctx, `
-		WHERE c.tier = ? AND v.seen_at IS NULL
-		ORDER BY v.published_at DESC, v.id`,
-		Followed)
-	if err != nil {
-		return nil, fmt.Errorf("store: following: %w", err)
+		return nil, fmt.Errorf("store: unseen %s videos: %w", tier, err)
 	}
 
 	return videos, nil
