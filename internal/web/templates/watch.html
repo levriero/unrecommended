@@ -1,14 +1,11 @@
 {{template "head" (page .Title "")}}
-<article class="watch" data-video data-watch{{if .Seen}} data-seen{{end}}>
+<div class="watch" data-video{{if .Seen}} data-seen{{end}}>
 	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
 	<h2>{{.Title}}</h2>
 	<p class="meta">
 		{{.ChannelName}} · {{ago .Published}} ·
 		<a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube ↗</a>
 	</p>
-	<form method="post" action="/videos/{{.ID}}/{{if .Seen}}unseen{{else}}seen{{end}}" data-toggle>
-		<input type="hidden" name="return" value="/watch/{{.ID}}">
-		<button><span data-label>{{if .Seen}}Mark unseen{{else}}Mark seen{{end}}</span></button>
-	</form>
-</article>
+	{{template "mark" .}}
+</div>
 {{template "foot"}}

@@ -91,8 +91,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /watch/{id}", s.watch)
-	mux.HandleFunc("POST /videos/{id}/seen", s.setSeen(s.Store.MarkSeen))
-	mux.HandleFunc("POST /videos/{id}/unseen", s.setSeen(s.Store.MarkUnseen))
+	mux.HandleFunc("POST /videos/{id}/seen", s.markSeen)
+	mux.HandleFunc("POST /videos/{id}/unseen", s.markUnseen)
 	mux.HandleFunc("GET /seen", s.seen)
 	mux.HandleFunc("GET /channels", s.channels)
 	mux.HandleFunc("POST /channels", s.addChannel)
@@ -191,44 +191,44 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, r, http.StatusOK, "home.html", map[string]any{
-		"Subscriptions": homeCards(subs),
-		"Following":     homeCards(following),
+		"Subscriptions": subs,
+		"Following":     following,
 	})
 }
 
 func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	v, err := s.Store.Video(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+
 	if err != nil {
-		s.storeError(w, r, err)
+		s.serverError(w, r, err)
 		return
 	}
 
 	s.render(w, r, http.StatusOK, "watch.html", v)
 }
 
-func (s *Server) setSeen(set func(context.Context, string) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if err := set(r.Context(), r.PathValue("id")); err != nil {
-			s.storeError(w, r, err)
-			return
-		}
-
-		if r.Header.Get("Accept") != "application/json" {
-			http.Redirect(w, r, returnPath(r), http.StatusSeeOther) //nolint:gosec // returnPath returns a path on this site
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	}
+func (s *Server) markSeen(w http.ResponseWriter, r *http.Request) {
+	s.update(w, r, s.Store.MarkSeen, cmp.Or(r.Referer(), "/"))
 }
 
-func returnPath(r *http.Request) string {
-	u, err := url.Parse(r.FormValue("return"))
-	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") {
-		return "/"
-	}
+func (s *Server) markUnseen(w http.ResponseWriter, r *http.Request) {
+	s.update(w, r, s.Store.MarkUnseen, cmp.Or(r.Referer(), "/"))
+}
 
-	return u.String()
+func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.Context, string) error, location string) {
+	err := fn(r.Context(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.NotFound(w, r)
+	case err != nil:
+		s.serverError(w, r, err)
+	default:
+		http.Redirect(w, r, location, http.StatusSeeOther) //nolint:gosec // callers pass fixed paths or the Referer of a request that Handler checked is same-origin
+	}
 }
 
 func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
@@ -238,45 +238,18 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cards := make([]card, 0, len(videos))
-	for _, v := range videos {
-		cards = append(cards, card{Video: v, Return: "/seen"})
-	}
-
-	s.render(w, r, http.StatusOK, "seen.html", cards)
-}
-
-type card struct {
-	store.Video
-
-	Return string
-}
-
-func homeCards(videos []store.Video) []card {
-	cards := make([]card, 0, len(videos))
-
-	for i, v := range videos {
-		next := v
-		if i+1 < len(videos) {
-			next = videos[i+1]
-		} else if i > 0 {
-			next = videos[i-1]
-		}
-
-		cards = append(cards, card{Video: v, Return: "/#video-" + next.ID})
-	}
-
-	return cards
-}
-
-func channelPath(id string) string {
-	return "/channels/" + url.PathEscape(id)
+	s.render(w, r, http.StatusOK, "seen.html", videos)
 }
 
 func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.Channel(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+
 	if err != nil {
-		s.storeError(w, r, err)
+		s.serverError(w, r, err)
 		return
 	}
 
@@ -286,15 +259,10 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cards := make([]card, 0, len(videos))
-	for _, v := range videos {
-		cards = append(cards, card{Video: v, Return: channelPath(c.ID) + "#video-" + v.ID})
-	}
-
 	s.render(w, r, http.StatusOK, "channel.html", struct {
 		Channel store.Channel
-		Videos  []card
-	}{c, cards})
+		Videos  []store.Video
+	}{c, videos})
 }
 
 type channelsPage struct {
@@ -385,21 +353,13 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.Store.SetTier(r.Context(), r.PathValue("id"), tier); err != nil {
-		s.storeError(w, r, err)
-		return
-	}
-
-	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+	s.update(w, r, func(ctx context.Context, id string) error {
+		return s.Store.SetTier(ctx, id, tier)
+	}, "/channels")
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.RemoveChannel(r.Context(), r.PathValue("id")); err != nil {
-		s.storeError(w, r, err)
-		return
-	}
-
-	http.Redirect(w, r, "/channels", http.StatusSeeOther)
+	s.update(w, r, s.Store.RemoveChannel, "/channels")
 }
 
 func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage, added string) {
@@ -426,26 +386,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	if r.Method == http.MethodGet {
-		w.Header().Set("Cache-Control", "no-store")
-	}
-
 	w.WriteHeader(status)
 	w.Write(b.Bytes())
 }
 
 func (s *Server) logger() *slog.Logger {
 	return cmp.Or(s.Logger, slog.Default())
-}
-
-func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, store.ErrNotFound) {
-		http.NotFound(w, r)
-		return
-	}
-
-	s.serverError(w, r, err)
 }
 
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
