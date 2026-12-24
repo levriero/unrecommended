@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,6 +18,7 @@ import (
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/refresh"
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -38,19 +39,17 @@ func serveFeeds(t *testing.T) (string, *requestCounts) {
 	}
 
 	counts := &requestCounts{m: map[string]int{}}
-	page, err := os.ReadFile("../feed/testdata/videos.html")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/", func(w http.ResponseWriter, r *http.Request) {
+		counts.add(r.URL.Path)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id, ok := strings.CutPrefix(r.URL.Path, "/channel/"); ok {
-			counts.add(id)
-			w.Write(page)
-
-			return
+		if counts.get(goodChannel) == 0 {
+			t.Errorf("%s requested before the last feed", r.URL.Path)
 		}
 
+		http.ServeFile(w, r, "../youtube/testdata/"+path.Base(r.URL.Path)+".json")
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		id := "UC" + strings.TrimPrefix(r.URL.Query().Get("playlist_id"), "UULF")
 		counts.add(id)
 
@@ -60,7 +59,9 @@ func serveFeeds(t *testing.T) (string, *requestCounts) {
 		}
 
 		w.Write(uploads)
-	}))
+	})
+
+	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
 	return srv.URL, counts
@@ -116,15 +117,13 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 
 	// A synctest bubble's clock doesn't advance while an idle connection's
 	// transport goroutine waits on the network.
-	client := &feed.Client{
-		HTTPClient: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}},
-		Endpoint:   endpoint,
-		Attempts:   1,
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
-		ChannelEndpoint: endpoint + "/channel/",
+	return s, &refresh.Refresher{
+		Store:   s,
+		Feeds:   &feed.Client{HTTPClient: client, Endpoint: endpoint, Attempts: 1},
+		YouTube: &youtube.Client{HTTPClient: client, Endpoint: endpoint + "/api"},
 	}
-
-	return s, &refresh.Refresher{Store: s, Feeds: client}
 }
 
 func start(t *testing.T, r *refresh.Refresher) (stop func()) {
@@ -214,19 +213,21 @@ func TestRunRefreshesEvery30Minutes(t *testing.T) {
 	})
 }
 
-func TestRunFetchesDetailsOnlyWhenNeeded(t *testing.T) {
+func TestRunFetchesDetailsAfterFeeds(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
 		s, r := setup(t, endpoint)
+		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
+			t.Fatal(err)
+		}
 
 		stop := start(t, r)
 		defer stop()
 
-		time.Sleep(time.Hour)
 		synctest.Wait()
 
-		if got := counts.get(goodChannel + "/videos"); got != 1 {
-			t.Errorf("after 3 refreshes without new videos, server received %d requests for the channel's page, want 1", got)
+		if got := counts.get("/api/browse"); got != 2 {
+			t.Errorf("YouTube received %d requests for pictures, want one for each of the 2 channels", got)
 		}
 
 		v, err := s.Video(t.Context(), newestVideo)
@@ -240,46 +241,11 @@ func TestRunFetchesDetailsOnlyWhenNeeded(t *testing.T) {
 	})
 }
 
-func TestRunFetchesEveryFeedBeforeDetails(t *testing.T) {
-	endpoint, counts := serveFeeds(t)
-
-	var pages, early atomic.Int32
-
-	details := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		pages.Add(1)
-
-		if counts.get(goodChannel) == 0 {
-			early.Add(1)
-		}
-
-		http.NotFound(w, r)
-	}))
-	t.Cleanup(details.Close)
-
-	synctest.Test(t, func(t *testing.T) {
-		s, r := setup(t, endpoint)
-		r.Feeds.ChannelEndpoint = details.URL
-
-		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
-			t.Fatal(err)
-		}
-
-		stop := start(t, r)
-		defer stop()
-
-		synctest.Wait()
-
-		if pages.Load() != 2 || early.Load() != 0 {
-			t.Errorf("server received %d requests for channel pages, %d of them before the last feed, want 2 and 0", pages.Load(), early.Load())
-		}
-	})
-}
-
 func TestRunKeepsRefreshingWithoutDetails(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
 		s, r := setup(t, endpoint)
-		r.Feeds.ChannelEndpoint = endpoint + "/missing/"
+		r.YouTube.Endpoint = endpoint + "/missing"
 
 		stop := start(t, r)
 		defer stop()
