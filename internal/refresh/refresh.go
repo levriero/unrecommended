@@ -1,5 +1,5 @@
 // Package refresh keeps the store up to date: it fetches every channel's feed
-// on a schedule and regularly deletes videos the home page no longer needs.
+// on a schedule and regularly deletes videos no list needs any more.
 package refresh
 
 import (

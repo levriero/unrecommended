@@ -1,0 +1,9 @@
+{{template "head" .}}
+<h2>{{.Title}}</h2>
+{{with .Content.Videos}}
+	{{template "grid" .}}
+{{else}}
+	<p class="empty">Nothing new.</p>
+{{end}}
+{{template "pages" .Content}}
+{{template "foot"}}

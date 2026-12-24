@@ -11,7 +11,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,11 +29,11 @@ const (
 	seenByApp  = "app"
 )
 
-// ErrNotFound is the error that Store methods wrap when the channel or video
-// they are given doesn't exist.
+// ErrNotFound is the error that Store methods wrap when the channel, video
+// or page they are given doesn't exist.
 var ErrNotFound = errors.New("not found")
 
-// A Tier decides which of the home page's lists shows a channel's unseen videos.
+// A Tier decides which list shows a channel's unseen videos.
 type Tier string
 
 // The tiers a channel can have.
@@ -85,6 +87,21 @@ type Video struct {
 
 // Seen reports whether the video was marked seen.
 func (v Video) Seen() bool { return !v.SeenAt.IsZero() }
+
+// A Page is one page of a list of videos.
+type Page struct {
+	Videos []Video
+
+	// Next identifies the page that follows this one, or is empty if this is
+	// the last. That page starts after the last of Videos, even if the list has
+	// changed since.
+	Next string
+}
+
+// UnseenCounts holds how many unseen videos the channels in each tier have.
+type UnseenCounts struct {
+	Subscribed, Followed int
+}
 
 // A DuplicateChannelError reports an attempt to add a channel that the store
 // already has. Its Channel field holds the stored channel.
@@ -143,8 +160,8 @@ func (s *Store) Close() error {
 // AddChannel saves the channel that f was fetched from, with the given tier,
 // and treats f as the channel's latest successful fetch. It stores as unseen
 // the given number of f's videos, taking the most recently published first,
-// and stores the rest as seen, so that a new channel's older videos stay off
-// the home page. If unseen is 0 or less, it stores them all as seen.
+// and stores the rest as seen, so that a new channel's older videos stay out
+// of Unseen. If unseen is 0 or less, it stores them all as seen.
 //
 // AddChannel returns an error if tier isn't Subscribed or Followed, and an
 // error wrapping a *DuplicateChannelError if the store already has the
@@ -371,46 +388,63 @@ func (s *Store) Video(ctx context.Context, id string) (Video, error) {
 	return videos[0], nil
 }
 
-// Unseen returns the unseen videos from the channels in tier, newest first.
-func (s *Store) Unseen(ctx context.Context, tier Tier) ([]Video, error) {
-	videos, err := s.videos(ctx, `
-		WHERE c.tier = ? AND v.seen_at IS NULL
-		ORDER BY v.published_at DESC, v.id`,
-		tier)
+// UnseenCounts returns how many videos Unseen lists for each tier.
+func (s *Store) UnseenCounts(ctx context.Context) (UnseenCounts, error) {
+	var n UnseenCounts
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT count(*) FILTER (WHERE c.tier = ?), count(*) FILTER (WHERE c.tier = ?)
+		FROM video v JOIN channel c ON c.id = v.channel_id
+		WHERE v.seen_at IS NULL`,
+		Subscribed, Followed).Scan(&n.Subscribed, &n.Followed)
 	if err != nil {
-		return nil, fmt.Errorf("store: unseen %s videos: %w", tier, err)
+		return UnseenCounts{}, fmt.Errorf("store: unseen counts: %w", err)
 	}
 
-	return videos, nil
+	return n, nil
 }
 
-// ChannelVideos returns the stored videos of the channel with the given ID,
-// seen or not, newest first. They are the videos the channel's latest
+// Unseen returns a page of up to size of the unseen videos from the channels in
+// tier, newest first. The page is the first if after is empty, and otherwise
+// the one that an earlier page's Next identifies.
+func (s *Store) Unseen(ctx context.Context, tier Tier, after string, size int) (Page, error) {
+	p, err := s.page(ctx, newestFirst, after, size, "c.tier = ? AND v.seen_at IS NULL", tier)
+	if err != nil {
+		return Page{}, fmt.Errorf("store: unseen %s videos: %w", tier, err)
+	}
+
+	return p, nil
+}
+
+// ChannelVideos returns a page of the stored videos of the channel with the
+// given ID, seen or not, newest first. They are the videos the channel's latest
 // successful fetch listed and any older ones that Cleanup hasn't deleted. If
-// the store has no such channel, ChannelVideos returns no videos and no error.
-func (s *Store) ChannelVideos(ctx context.Context, id string) ([]Video, error) {
-	videos, err := s.videos(ctx, "WHERE v.channel_id = ? ORDER BY v.published_at DESC, v.id", id)
+// the store has no such channel, the page is empty. ChannelVideos uses after
+// and size as Unseen does.
+func (s *Store) ChannelVideos(ctx context.Context, id, after string, size int) (Page, error) {
+	p, err := s.page(ctx, newestFirst, after, size, "v.channel_id = ?", id)
 	if err != nil {
-		return nil, fmt.Errorf("store: channel %s videos: %w", id, err)
+		return Page{}, fmt.Errorf("store: channel %s videos: %w", id, err)
 	}
 
-	return videos, nil
+	return p, nil
 }
 
-// RecentlySeen returns the videos marked seen by MarkSeen, most recently seen
-// first. It omits videos that the store marked seen itself.
-func (s *Store) RecentlySeen(ctx context.Context) ([]Video, error) {
-	videos, err := s.videos(ctx, "WHERE v.seen_by = ? ORDER BY v.seen_at DESC, v.id", seenByUser)
+// History returns a page of the videos marked seen by MarkSeen, most recently
+// seen first. It omits videos that the store marked seen itself. History uses
+// after and size as Unseen does.
+func (s *Store) History(ctx context.Context, after string, size int) (Page, error) {
+	p, err := s.page(ctx, lastSeenFirst, after, size, "v.seen_by = ?", seenByUser)
 	if err != nil {
-		return nil, fmt.Errorf("store: recently seen: %w", err)
+		return Page{}, fmt.Errorf("store: history: %w", err)
 	}
 
-	return videos, nil
+	return p, nil
 }
 
 // MarkSeen sets the seen time of the video with the given ID to now, even if
-// it was already seen. The video leaves the home page and becomes the first
-// in RecentlySeen.
+// it was already seen. The video leaves Unseen and becomes the first in
+// History.
 func (s *Store) MarkSeen(ctx context.Context, id string) error {
 	err := execOne(ctx, s.db, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?",
 		time.Now().UnixMilli(), seenByUser, id)
@@ -422,7 +456,7 @@ func (s *Store) MarkSeen(ctx context.Context, id string) error {
 }
 
 // MarkUnseen clears the seen time of the video with the given ID. The video
-// leaves RecentlySeen and returns to the home page.
+// leaves History and returns to Unseen.
 func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 	if err := execOne(ctx, s.db, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id); err != nil {
 		return fmt.Errorf("store: mark %s unseen: %w", id, err)
@@ -432,11 +466,11 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 }
 
 // Cleanup deletes each video that its channel's latest successful fetch
-// didn't list, if the video was seen more than 48 hours ago. Cleanup returns
-// the number of videos it deleted.
+// didn't list, if the store marked the video seen itself more than 48 hours
+// ago. Cleanup returns the number of videos it deleted.
 func (s *Store) Cleanup(ctx context.Context) (int64, error) {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM video WHERE in_feed = 0 AND seen_at < ?",
-		time.Now().Add(-seenRetention).UnixMilli())
+	res, err := s.db.ExecContext(ctx, "DELETE FROM video WHERE in_feed = 0 AND seen_by = ? AND seen_at < ?",
+		seenByApp, time.Now().Add(-seenRetention).UnixMilli())
 	if err != nil {
 		return 0, fmt.Errorf("store: cleanup: %w", err)
 	}
@@ -537,6 +571,49 @@ func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.
 	}
 
 	return nil
+}
+
+type order struct {
+	column string
+	time   func(Video) time.Time
+}
+
+var (
+	newestFirst   = order{"v.published_at", func(v Video) time.Time { return v.Published }}
+	lastSeenFirst = order{"v.seen_at", func(v Video) time.Time { return v.SeenAt }}
+)
+
+func (s *Store) page(ctx context.Context, by order, after string, size int, where string, args ...any) (Page, error) {
+	at, id, err := parseNext(after)
+	if err != nil {
+		return Page{}, err
+	}
+
+	videos, err := s.videos(ctx,
+		"WHERE "+where+" AND ("+by.column+", v.id) < (?, ?) ORDER BY "+by.column+" DESC, v.id DESC LIMIT ?",
+		append(args, at, id, size+1)...)
+	if err != nil || len(videos) <= size {
+		return Page{Videos: videos}, err
+	}
+
+	last := videos[size-1]
+
+	return Page{Videos: videos[:size], Next: fmt.Sprintf("%d.%s", by.time(last).UnixMilli(), last.ID)}, nil
+}
+
+func parseNext(next string) (at int64, id string, err error) {
+	if next == "" {
+		return math.MaxInt64, "", nil
+	}
+
+	ms, id, _ := strings.Cut(next, ".")
+
+	at, err = strconv.ParseInt(ms, 10, 64)
+	if err != nil {
+		return 0, "", ErrNotFound
+	}
+
+	return at, id, nil
 }
 
 func (s *Store) videos(ctx context.Context, clause string, args ...any) ([]Video, error) {

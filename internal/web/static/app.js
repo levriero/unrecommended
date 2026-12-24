@@ -31,10 +31,10 @@ async function mark(button) {
 	const error = document.querySelector(".toast");
 	error.textContent = "";
 
-	// The server redirects after a change. fetch hides the status of a redirect
-	// that it doesn't follow, and gives the response this type instead.
-	const response = await fetch(button.formAction, {method: "POST", redirect: "manual"}).catch(() => null);
-	if (response?.type !== "opaqueredirect") {
+	const html = await fetch(button.formAction, {method: "POST"})
+		.then((response) => response.ok ? response.text() : null)
+		.catch(() => null);
+	if (html === null) {
 		error.textContent = "Couldn’t update the video. Try again.";
 		return;
 	}
@@ -43,4 +43,7 @@ async function mark(button) {
 	const seen = button.matches(".mark-seen");
 	video.toggleAttribute("data-seen", seen);
 	if (focused) video.querySelector(seen ? ".mark-unseen" : ".mark-seen").focus({preventScroll: true});
+
+	const counts = new DOMParser().parseFromString(html, "text/html").querySelectorAll("nav small");
+	document.querySelectorAll("nav small").forEach((count, i) => { count.textContent = counts[i].textContent; });
 }

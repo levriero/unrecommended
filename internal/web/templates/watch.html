@@ -1,4 +1,5 @@
-{{template "head" (page .Title "")}}
+{{template "head" .}}
+{{with .Content}}
 <div class="watch" data-video{{if .Seen}} data-seen{{end}}>
 	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
 	<h2>{{.Title}}</h2>
@@ -8,4 +9,5 @@
 	</p>
 	{{template "mark" .}}
 </div>
+{{end}}
 {{template "foot"}}

@@ -1,0 +1,11 @@
+{{template "head" .}}
+<h2>{{.Title}}</h2>
+{{with .Content.Videos}}
+	<div class="history">
+		{{template "grid" .}}
+	</div>
+{{else}}
+	<p class="empty">Nothing seen yet.</p>
+{{end}}
+{{template "pages" .Content}}
+{{template "foot"}}
