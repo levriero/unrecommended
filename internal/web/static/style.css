@@ -121,15 +121,9 @@ button {
 	}
 }
 
-[data-dismiss] button[aria-disabled="true"] {
-	cursor: wait;
-	opacity: .65;
-}
-
-.dismiss-error {
-	margin: 0;
-	color: var(--danger);
-	font-size: .875rem;
+[data-seen] .mark-seen,
+[data-video]:not([data-seen]) .mark-unseen {
+	display: none;
 }
 
 .meta,
@@ -170,10 +164,7 @@ button {
 
 .card {
 	.open {
-		all: unset;
 		display: block;
-		width: 100%;
-		cursor: pointer;
 
 		&:focus-visible {
 			outline: 2px solid var(--accent);
@@ -184,26 +175,15 @@ button {
 		&:hover img {
 			filter: brightness(1.15);
 		}
+	}
 
-		&:has(.seen) img {
-			opacity: .55;
-		}
+	&[data-seen]:not(.history *) .open {
+		opacity: .5;
 	}
 
 	.thumb {
 		display: block;
 		position: relative;
-	}
-
-	.seen {
-		position: absolute;
-		top: .5rem;
-		left: .5rem;
-		padding: .1rem .45rem;
-		border-radius: 4px;
-		background: rgb(0 0 0 / .8);
-		font-size: .75rem;
-		font-weight: 600;
 	}
 
 	.length {
@@ -445,5 +425,23 @@ button {
 		border: 0;
 		border-radius: 8px;
 		background: #000;
+	}
+}
+
+.toast {
+	position: fixed;
+	bottom: 1.5rem;
+	left: 50%;
+	translate: -50%;
+	width: max-content;
+	max-width: calc(100vw - 2rem);
+	margin: 0;
+	padding: .75rem 1rem;
+	border-radius: 8px;
+	background: var(--text);
+	color: var(--bg);
+
+	&:empty {
+		display: none;
 	}
 }

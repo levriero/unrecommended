@@ -1,14 +1,14 @@
 {{template "head" (page "Home" "/")}}
 <h2>Subscriptions</h2>
 {{with .Subscriptions}}
-	{{template "grid" cards . "dismiss"}}
-{{end}}
-<p class="empty" data-dismiss-empty tabindex="-1"{{if .Subscriptions}} hidden{{end}}>Nothing new.</p>
-<h2>Following</h2>
-{{with .Following}}
-	{{template "grid" cards . ""}}
+	{{template "grid" .}}
 {{else}}
 	<p class="empty">Nothing new.</p>
 {{end}}
-{{template "dismiss-script"}}
+<h2>Following</h2>
+{{with .Following}}
+	{{template "grid" .}}
+{{else}}
+	<p class="empty">Nothing new.</p>
+{{end}}
 {{template "foot"}}

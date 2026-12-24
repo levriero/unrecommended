@@ -143,7 +143,7 @@ func TestAddChannel(t *testing.T) {
 
 	resp = do(t, srv, http.MethodGet, "/", nil)
 	for _, id := range newVideos {
-		if !strings.Contains(resp.body, "/videos/"+id+"/open") {
+		if !strings.Contains(resp.body, "/watch/"+id) {
 			t.Errorf("GET / doesn't list %s, one of the 3 newest videos in the feed when the channel was added", id)
 		}
 	}
@@ -168,7 +168,7 @@ func TestAddChannelWithoutDetails(t *testing.T) {
 	}
 
 	resp := do(t, srv, http.MethodGet, "/", nil)
-	if !strings.Contains(resp.body, "/videos/"+newestVideo+"/open") {
+	if !strings.Contains(resp.body, "/watch/"+newestVideo) {
 		t.Errorf("GET / doesn't list %s\n%s", newestVideo, resp.body)
 	}
 
@@ -242,75 +242,72 @@ func TestAddChannelDuplicate(t *testing.T) {
 	}
 }
 
-func TestOpenVideo(t *testing.T) {
+func TestWatch(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
-	resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/open", url.Values{})
-	if want := "/watch/" + newestVideo; resp.status != http.StatusSeeOther || resp.location != want {
-		t.Fatalf("POST open = %d to %q, want 303 to %q", resp.status, resp.location, want)
-	}
-
-	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / still lists %s after it was opened", newestVideo)
-	}
-
-	resp = do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil)
+	resp := do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil)
 	if want := "https://www.youtube-nocookie.com/embed/" + newestVideo; resp.status != http.StatusOK || !strings.Contains(resp.body, want) {
 		t.Errorf("GET /watch = %d, want 200 with an embed of %q\n%s", resp.status, want, resp.body)
 	}
-}
-
-func TestWatchDoesNotMarkSeen(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
-
-	do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil)
 
 	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
 		t.Errorf("GET / doesn't list %s after its Watch page was loaded", newestVideo)
 	}
 }
 
-func TestDismissAndMarkUnseen(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
+func TestMarkSeenAndUnseen(t *testing.T) {
+	const id = "recent00001"
 
-	resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/dismiss", url.Values{})
-	if resp.status != http.StatusSeeOther || resp.location != "/" {
-		t.Fatalf("POST dismiss = %d to %q, want 303 to /", resp.status, resp.location)
-	}
+	for _, tier := range []store.Tier{store.Subscribed, store.Followed} {
+		t.Run(string(tier), func(t *testing.T) {
+			srv := newServer(t, false)
 
-	if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / still lists %s after it was dismissed", newestVideo)
-	}
+			f := &feed.Feed{ChannelID: channelID, ChannelName: channelName, Videos: []feed.Video{
+				{ID: id, Title: "Recent", Published: time.Now().Add(-time.Hour)},
+			}}
+			if _, err := srv.Store.AddChannel(t.Context(), f, tier, 1); err != nil {
+				t.Fatal(err)
+			}
 
-	if resp := do(t, srv, http.MethodGet, "/seen", nil); resp.status != http.StatusOK || !strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET /seen = %d, want 200 listing dismissed video %s\n%s", resp.status, newestVideo, resp.body)
-	}
+			for _, tt := range []struct{ action, listed, omitted string }{
+				{"seen", "/seen", "/"},
+				{"unseen", "/", "/seen"},
+			} {
+				resp := do(t, srv, http.MethodPost, "/videos/"+id+"/"+tt.action, url.Values{})
+				if resp.status != http.StatusSeeOther || resp.location != "/" {
+					t.Fatalf("POST %s without a Referer = %d to %q, want 303 to /", tt.action, resp.status, resp.location)
+				}
 
-	resp = do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/unseen", url.Values{})
-	if resp.status != http.StatusSeeOther || resp.location != "/seen" {
-		t.Fatalf("POST unseen = %d to %q, want 303 to /seen", resp.status, resp.location)
-	}
+				if resp := do(t, srv, http.MethodGet, tt.listed, nil); !strings.Contains(resp.body, id) {
+					t.Errorf("GET %s doesn't list the video after it was marked %s\n%s", tt.listed, tt.action, resp.body)
+				}
 
-	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET / doesn't list %s after it was marked unseen", newestVideo)
-	}
-
-	if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET /seen still lists %s after it was marked unseen", newestVideo)
+				if resp := do(t, srv, http.MethodGet, tt.omitted, nil); strings.Contains(resp.body, id) {
+					t.Errorf("GET %s lists the video after it was marked %s", tt.omitted, tt.action)
+				}
+			}
+		})
 	}
 }
 
-func TestRecentlySeenListsOpenedVideos(t *testing.T) {
-	srv := newServer(t, true)
+func TestMarkSeenRejectsOtherSites(t *testing.T) {
+	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
-	do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/open", url.Values{})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/seen", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Referer", "https://evil.example/")
 
-	if resp := do(t, srv, http.MethodGet, "/seen", nil); !strings.Contains(resp.body, newestVideo) {
-		t.Errorf("GET /seen doesn't list opened video %s\n%s", newestVideo, resp.body)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("POST seen from another site = %d to %q, want 403", rec.Code, rec.Header().Get("Location"))
+	}
+
+	if v, err := srv.Store.Video(t.Context(), newestVideo); err != nil || v.Seen() {
+		t.Errorf("after a POST from another site, the video is seen: %t, err = %v", v.Seen(), err)
 	}
 }
 
@@ -325,133 +322,6 @@ func TestRecentlySeenOmitsBacklog(t *testing.T) {
 
 	if strings.Contains(resp.body, backlogVideo) {
 		t.Errorf("GET /seen lists %s, which was in the feed when the channel was added", backlogVideo)
-	}
-}
-
-func TestDismissEnhancedResponse(t *testing.T) {
-	for _, tc := range []struct {
-		mode, site string
-		status     int
-	}{
-		{"empty", "same-origin", http.StatusNoContent},
-		{"card", "same-origin", http.StatusOK},
-		{"empty", "cross-site", http.StatusForbidden},
-	} {
-		t.Run(tc.mode+"/"+tc.site, func(t *testing.T) {
-			srv := newServer(t, false)
-			addChannel(t, srv, channelURL, store.Subscribed)
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/dismiss", nil)
-			req.Header.Set("X-Unrecommended-Response", tc.mode)
-			req.Header.Set("Sec-Fetch-Site", tc.site)
-
-			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, req)
-
-			if rec.Code != tc.status || rec.Header().Get("Location") != "" {
-				t.Fatalf("enhanced POST = %d to %q, want %d without a redirect", rec.Code, rec.Header().Get("Location"), tc.status)
-			}
-
-			if tc.status == http.StatusNoContent && rec.Body.Len() != 0 {
-				t.Errorf("empty response contained %q", rec.Body.String())
-			}
-
-			if tc.status == http.StatusOK && !strings.Contains(rec.Body.String(), "/videos/"+newestVideo+"/unseen") {
-				t.Errorf("card response doesn't offer Mark unseen: %s", rec.Body.String())
-			}
-
-			v, err := srv.Store.Video(t.Context(), newestVideo)
-			if err != nil || v.SeenAt.IsZero() != (tc.status == http.StatusForbidden) {
-				t.Errorf("Video after POST: SeenAt = %v, err = %v", v.SeenAt, err)
-			}
-		})
-	}
-}
-
-func TestDismissOnlyOnSubscriptions(t *testing.T) {
-	tests := []struct {
-		tier store.Tier
-		want bool
-	}{
-		{store.Subscribed, true},
-		{store.Followed, false},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.tier), func(t *testing.T) {
-			srv := newServer(t, false)
-			addChannel(t, srv, channelURL, tt.tier)
-			const id = "recent00001"
-
-			f := &feed.Feed{ChannelID: channelID, Videos: []feed.Video{
-				{ID: id, Title: "Recent", Published: time.Now().Add(-time.Hour)},
-			}}
-			if err := srv.Store.RecordFetch(t.Context(), f); err != nil {
-				t.Fatal(err)
-			}
-
-			resp := do(t, srv, http.MethodGet, "/", nil)
-			if !strings.Contains(resp.body, "/videos/"+id+"/open") {
-				t.Fatalf("GET / with a %s channel doesn't list %s\n%s", tt.tier, id, resp.body)
-			}
-
-			if got := strings.Contains(resp.body, "/videos/"+id+"/dismiss"); got != tt.want {
-				t.Errorf("GET / with a %s channel has a dismiss action for %s: %t, want %t\n%s", tt.tier, id, got, tt.want, resp.body)
-			}
-		})
-	}
-}
-
-func TestRefusedSeenChanges(t *testing.T) {
-	t.Run("dismiss followed video", func(t *testing.T) {
-		srv := newServer(t, true)
-		addChannel(t, srv, channelURL, store.Followed)
-
-		resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/dismiss", url.Values{})
-		if resp.status != http.StatusConflict {
-			t.Errorf("POST dismiss of a followed video = %d, want 409", resp.status)
-		}
-
-		if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, newestVideo) {
-			t.Errorf("GET /seen lists %s after a refused dismiss", newestVideo)
-		}
-	})
-
-	for _, action := range []string{"dismiss", "unseen"} {
-		t.Run(action+" backlog video", func(t *testing.T) {
-			srv := newServer(t, false)
-			addChannel(t, srv, channelURL, store.Subscribed)
-
-			resp := do(t, srv, http.MethodPost, "/videos/"+backlogVideo+"/"+action, url.Values{})
-			if resp.status != http.StatusConflict {
-				t.Errorf("POST %s of a video that was in the feed when the channel was added = %d, want 409", action, resp.status)
-			}
-
-			if resp := do(t, srv, http.MethodGet, "/", nil); strings.Contains(resp.body, backlogVideo) {
-				t.Errorf("GET / lists %s after a refused %s", backlogVideo, action)
-			}
-
-			if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, backlogVideo) {
-				t.Errorf("GET /seen lists %s after a refused %s", backlogVideo, action)
-			}
-		})
-	}
-}
-
-func TestOpenBacklogVideo(t *testing.T) {
-	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Subscribed)
-
-	resp := do(t, srv, http.MethodPost, "/videos/"+backlogVideo+"/open", url.Values{})
-	if want := "/watch/" + backlogVideo; resp.status != http.StatusSeeOther || resp.location != want {
-		t.Fatalf("POST open of a video that was in the feed when the channel was added = %d to %q, want 303 to %q", resp.status, resp.location, want)
-	}
-
-	if resp := do(t, srv, http.MethodGet, "/seen", nil); strings.Contains(resp.body, backlogVideo) {
-		t.Errorf("GET /seen lists %s, which was in the feed when the channel was added", backlogVideo)
-	}
-
-	if resp := do(t, srv, http.MethodPost, "/videos/"+backlogVideo+"/unseen", url.Values{}); resp.status != http.StatusConflict {
-		t.Errorf("POST unseen after opening %s = %d, want 409", backlogVideo, resp.status)
 	}
 }
 
@@ -545,8 +415,7 @@ func TestNotFound(t *testing.T) {
 	srv := newServer(t, false)
 	for _, tt := range []struct{ method, target string }{
 		{http.MethodGet, "/watch/nope"},
-		{http.MethodPost, "/videos/nope/open"},
-		{http.MethodPost, "/videos/nope/dismiss"},
+		{http.MethodPost, "/videos/nope/seen"},
 		{http.MethodPost, "/videos/nope/unseen"},
 		{http.MethodPost, "/channels/UCnope/tier"},
 		{http.MethodPost, "/channels/UCnope/remove"},
@@ -581,16 +450,6 @@ func TestChannelPage(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
-	const recent = "recent00001"
-
-	f := &feed.Feed{ChannelID: channelID, Videos: []feed.Video{
-		{ID: recent, Title: "Recent", Published: time.Now().Add(-time.Hour)},
-		{ID: backlogVideo, Title: "Backlog", Published: time.Now().Add(-48 * time.Hour)},
-	}}
-	if err := srv.Store.RecordFetch(t.Context(), f); err != nil {
-		t.Fatal(err)
-	}
-
 	path := "/channels/" + channelID
 
 	resp := do(t, srv, http.MethodGet, path, nil)
@@ -601,57 +460,11 @@ func TestChannelPage(t *testing.T) {
 	for _, want := range []string{
 		html.EscapeString(channelName),
 		`href="` + channelURL + `"`,
-		"/videos/" + recent + "/open",
-		"/videos/" + recent + "/dismiss",
-		`name="channel" value="` + channelID + `"`,
-		"/videos/" + backlogVideo + "/open",
+		"/watch/" + newestVideo,
+		"/watch/" + backlogVideo,
 	} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET %s doesn't contain %q\n%s", path, want, resp.body)
-		}
-	}
-
-	for _, action := range []string{"dismiss", "unseen"} {
-		if want := "/videos/" + backlogVideo + "/" + action; strings.Contains(resp.body, want) {
-			t.Errorf("GET %s offers %s for a video that was in the feed when the channel was added", path, action)
-		}
-	}
-
-	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/dismiss", url.Values{"channel": {channelID}})
-	if resp.status != http.StatusSeeOther || resp.location != path {
-		t.Fatalf("POST dismiss from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
-	}
-
-	if resp := do(t, srv, http.MethodGet, path, nil); !strings.Contains(resp.body, "/videos/"+recent+"/unseen") {
-		t.Errorf("after Dismiss, GET %s doesn't offer to mark %s unseen\n%s", path, recent, resp.body)
-	}
-
-	resp = do(t, srv, http.MethodPost, "/videos/"+recent+"/unseen", url.Values{"channel": {channelID}})
-	if resp.status != http.StatusSeeOther || resp.location != path {
-		t.Fatalf("POST unseen from the channel page = %d to %q, want 303 to %q", resp.status, resp.location, path)
-	}
-
-	if err := srv.Store.SetTier(t.Context(), channelID, store.Followed); err != nil {
-		t.Fatal(err)
-	}
-
-	if resp := do(t, srv, http.MethodGet, path, nil); strings.Contains(resp.body, "/videos/"+recent+"/dismiss") {
-		t.Errorf("GET %s offers to dismiss %s from a followed channel\n%s", path, recent, resp.body)
-	}
-}
-
-func TestActionsReturnOnlyToChannelPages(t *testing.T) {
-	for _, id := range []string{"https://evil.example/", "//evil.example/", `\evil.example/`, "\t/evil.example/", "../../evil.example"} {
-		srv := newServer(t, true)
-		addChannel(t, srv, channelURL, store.Subscribed)
-
-		for _, action := range []string{"dismiss", "unseen"} {
-			resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/"+action, url.Values{"channel": {id}})
-
-			rest, ok := strings.CutPrefix(resp.location, "/channels/")
-			if resp.status != http.StatusSeeOther || !ok || strings.ContainsAny(rest, "/\\\t") {
-				t.Errorf("POST %s with channel %q = %d to %q, want 303 to a path under /channels/", action, id, resp.status, resp.location)
-			}
 		}
 	}
 }

@@ -8,6 +8,7 @@
 	<title>{{.Title}} · Unrecommended</title>
 	<link rel="icon" href="{{static "favicon.svg"}}">
 	<link rel="stylesheet" href="{{static "style.css"}}">
+	<script src="{{static "app.js"}}"></script>
 </head>
 <body>
 <nav>
@@ -21,6 +22,7 @@
 
 {{define "foot" -}}
 </main>
+<p class="toast" role="alert"></p>
 </body>
 </html>
 {{end}}
@@ -34,21 +36,16 @@
 {{end}}
 
 {{define "card" -}}
-<div class="card" data-video-card>
-	<form method="post" action="/videos/{{.ID}}/open">
-		<button class="open" data-video-open>
-			<span class="thumb">
-				<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-				{{if .Seen}}
-					<span class="seen">Seen</span>
-				{{end}}
-				{{if .Length}}
-					<span class="length">{{duration .Length}}</span>
-				{{end}}
-			</span>
-			<span class="title">{{.Title}}</span>
-		</button>
-	</form>
+<div class="card" data-video{{if .Seen}} data-seen{{end}}>
+	<a class="open" href="/watch/{{.ID}}">
+		<span class="thumb">
+			<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{if .Length}}
+				<span class="length">{{duration .Length}}</span>
+			{{end}}
+		</span>
+		<span class="title">{{.Title}}</span>
+	</a>
 	<div class="footer">
 		<span class="meta">
 			{{with .ChannelPicture}}
@@ -57,28 +54,14 @@
 			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
 			<span class="published">· {{ago .Published}}</span>
 		</span>
-		{{if eq .Action "dismiss"}}
-			<form method="post" action="/videos/{{.ID}}/dismiss" data-dismiss="{{if .ReturnToChannel}}card{{else}}empty{{end}}">
-				{{template "return-to-channel" .}}
-				<button aria-label="Mark {{.Title}} seen">Mark seen</button>
-			</form>
-		{{else if eq .Action "unseen"}}
-			<form method="post" action="/videos/{{.ID}}/unseen">
-				{{template "return-to-channel" .}}
-				<button data-video-unseen aria-label="Mark {{.Title}} unseen">Mark unseen</button>
-			</form>
-		{{end}}
+		{{template "mark" .}}
 	</div>
-	{{if eq .Action "dismiss"}}<p class="dismiss-error" role="alert" data-dismiss-error></p>{{end}}
 </div>
 {{end}}
 
-{{define "dismiss-script" -}}
-<script type="module" src="{{static "dismiss.js"}}"></script>
+{{define "mark" -}}
+<form method="post">
+	<button class="mark-seen" formaction="/videos/{{.ID}}/seen" aria-label="Mark {{.Title}} seen">Mark seen</button>
+	<button class="mark-unseen" formaction="/videos/{{.ID}}/unseen" aria-label="Mark {{.Title}} unseen">Mark unseen</button>
+</form>
 {{end}}
-
-{{define "return-to-channel" -}}
-{{if .ReturnToChannel}}
-	<input type="hidden" name="channel" value="{{.ChannelID}}">
-{{end}}
-{{- end}}
