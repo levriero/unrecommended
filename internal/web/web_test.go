@@ -387,6 +387,10 @@ func TestPages(t *testing.T) {
 			query = html.UnescapeString(m[1])
 		}
 
+		if body := do(t, srv, http.MethodGet, path+"?after=0.", nil).body; !strings.Contains(body, "No more videos.") {
+			t.Errorf("a page of %s after the last video doesn't say there are no more\n%s", path, body)
+		}
+
 		if !slices.Equal(got, want) {
 			t.Errorf("the pages of %s list %q, want %q", path, got, want)
 		}

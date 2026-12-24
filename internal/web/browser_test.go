@@ -467,6 +467,29 @@ func TestBrowserPages(t *testing.T) {
 	b.screenshot("first")
 }
 
+func TestBrowserBackToAddChannel(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 3)
+	b := newBrowser(t, srv)
+
+	const address = "https://www.youtube.com/@nobody"
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, address)
+	b.followTo(`nav a[href="/followed"]`, "/followed")
+	b.click(seenButton(ids[0]))
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
+	// chromedp waits for a load event and new nodes, and Chrome sends neither for
+	// a page it kept in memory.
+	eval[bool](b, `setTimeout(() => history.back()); true`)
+	time.Sleep(500 * time.Millisecond)
+
+	got := eval[[]string](b, `[document.querySelector("nav a[href='/followed'] small").textContent, document.querySelector("[name=url]")?.value]`)
+	if want := []string{"2", address}; !slices.Equal(got, want) {
+		t.Errorf("after going back, the unseen followed count and the form hold %q, want %q", got, want)
+	}
+}
+
 func TestBrowserMarkSeenFailure(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)

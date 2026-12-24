@@ -5,7 +5,7 @@
 		{{template "grid" .}}
 	</div>
 {{else}}
-	<p class="empty">Nothing seen yet.</p>
+	<p class="empty">{{if .Content.After}}No more videos.{{else}}Nothing seen yet.{{end}}</p>
 {{end}}
 {{template "pages" .Content}}
 {{template "foot"}}

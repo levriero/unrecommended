@@ -14,7 +14,11 @@ document.addEventListener("submit", (event) => {
 
 // Browsers can go back to a page as it was left, without asking the server.
 window.addEventListener("pageshow", (event) => {
-	if ((event.persisted || navigationType() === "back_forward") && document.querySelector("[data-video]")) location.reload();
+	if (!event.persisted && navigationType() !== "back_forward") return;
+
+	// Reloading would clear an address typed into the form.
+	if (document.querySelector(".add")) fetch("/").then((response) => response.text()).then(showCounts).catch(() => {});
+	else location.reload();
 });
 
 function navigationType() {
@@ -43,7 +47,12 @@ async function mark(button) {
 	const seen = button.matches(".mark-seen");
 	video.toggleAttribute("data-seen", seen);
 	if (focused) video.querySelector(seen ? ".mark-unseen" : ".mark-seen").focus({preventScroll: true});
+	showCounts(html);
+}
 
-	const counts = new DOMParser().parseFromString(html, "text/html").querySelectorAll("nav small");
-	document.querySelectorAll("nav small").forEach((count, i) => { count.textContent = counts[i].textContent; });
+function showCounts(html) {
+	const counts = document.querySelectorAll("nav small");
+	new DOMParser().parseFromString(html, "text/html").querySelectorAll("nav small").forEach((count, i) => {
+		counts[i].textContent = count.textContent;
+	});
 }
