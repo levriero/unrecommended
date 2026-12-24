@@ -1,0 +1,67 @@
+{{define "head" -}}
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="referrer" content="strict-origin-when-cross-origin">
+	<title>{{.Title}} · Unrecommended</title>
+	<link rel="icon" href="{{static "favicon.svg"}}">
+	<link rel="stylesheet" href="{{static "style.css"}}">
+	<script src="{{static "app.js"}}"></script>
+</head>
+<body>
+<nav>
+	<a class="brand" href="/">Unrecommended</a>
+	<a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Home</a>
+	<a href="/seen"{{if eq .Path "/seen"}} aria-current="page"{{end}}>Recently seen</a>
+	<a href="/channels"{{if eq .Path "/channels"}} aria-current="page"{{end}}>Channels</a>
+</nav>
+<main>
+{{end}}
+
+{{define "foot" -}}
+</main>
+<p class="toast" role="alert"></p>
+</body>
+</html>
+{{end}}
+
+{{define "grid" -}}
+<div class="grid">
+	{{range .}}
+		{{template "card" .}}
+	{{end}}
+</div>
+{{end}}
+
+{{define "card" -}}
+<div class="card" data-video{{if .Seen}} data-seen{{end}}>
+	<a class="open" href="/watch/{{.ID}}">
+		<span class="thumb">
+			<img src="https://i.ytimg.com/vi/{{.ID}}/hqdefault.jpg" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{if .Length}}
+				<span class="length">{{duration .Length}}</span>
+			{{end}}
+		</span>
+		<span class="title">{{.Title}}</span>
+	</a>
+	<div class="footer">
+		<span class="meta">
+			{{with .ChannelPicture}}
+				<img class="picture" src="{{.}}" width="24" height="24" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+			{{end}}
+			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
+			<span class="published">· {{ago .Published}}</span>
+		</span>
+		{{template "mark" .}}
+	</div>
+</div>
+{{end}}
+
+{{define "mark" -}}
+<form method="post">
+	<button class="mark-seen" formaction="/videos/{{.ID}}/seen" aria-label="Mark {{.Title}} seen">Mark seen</button>
+	<button class="mark-unseen" formaction="/videos/{{.ID}}/unseen" aria-label="Mark {{.Title}} unseen">Mark unseen</button>
+</form>
+{{end}}

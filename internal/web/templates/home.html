@@ -1,0 +1,14 @@
+{{template "head" (page "Home" "/")}}
+<h2>Subscriptions</h2>
+{{with .Subscriptions}}
+	{{template "grid" .}}
+{{else}}
+	<p class="empty">Nothing new.</p>
+{{end}}
+<h2>Following</h2>
+{{with .Following}}
+	{{template "grid" .}}
+{{else}}
+	<p class="empty">Nothing new.</p>
+{{end}}
+{{template "foot"}}
