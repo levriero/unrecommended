@@ -4,6 +4,9 @@
 
 - Videos from followed channels stay on the home page until you've seen them, instead of disappearing 15 days after they were published.
 - Adding a followed channel shows its three newest videos, however old they are.
+- Every video has a button to mark it seen or unseen. With JavaScript on, the page doesn't reload, and a video you mark seen on the home page is dimmed, then gone the next time you load the page.
+- Videos are ordinary links, so you can open them in a new tab. Opening one marks it as seen if JavaScript is on.
+- Seen videos no longer reappear when you go back to a page.
 - The database is upgraded the first time this version starts, and earlier versions can't open it afterwards. The upgrade marks followed videos older than 15 days as seen, so they don't all come back at once. To be able to go back, stop the app and copy its database before you upgrade.
 
 ## v0.2.0
