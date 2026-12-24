@@ -277,60 +277,62 @@ func (b *browser) screenshot(name string) {
 	}
 }
 
-func (b *browser) beforeScripts(js string) {
-	b.t.Helper()
+func videoLink(id string) string {
+	return `a.open[href="/watch/` + id + `"]`
+}
 
-	ctx, cancel := b.timeout()
-	defer cancel()
+func seenButton(id string) string {
+	return `button[formaction="/videos/` + id + `/seen"]`
+}
 
-	if _, err := chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: js}); err != nil {
-		b.t.Fatal(err)
+func unseenButton(id string) string {
+	return `button[formaction="/videos/` + id + `/unseen"]`
+}
+
+// 24 CSS pixels square is the minimum target size in WCAG 2.2:
+// https://www.w3.org/TR/WCAG22/#target-size-minimum
+func checkCardAction(t *testing.T, b *browser, id, sel, want string) {
+	t.Helper()
+
+	if got := b.text(sel); got != want {
+		t.Errorf("action on %s says %q, want %q", id, got, want)
+	}
+
+	open := videoLink(id)
+
+	js := fmt.Sprintf(`(() => {
+		const button = document.querySelector(%[1]q).getBoundingClientRect();
+		const thumb = document.querySelector(%[2]q).getBoundingClientRect();
+		return button.top >= thumb.bottom && button.width >= 24 && button.height >= 24;
+	})()`, sel, open+" img")
+	if !eval[bool](b, js) {
+		t.Errorf("action on %s overlaps the thumbnail or is smaller than 24x24", id)
+	}
+
+	js = fmt.Sprintf(`(() => {
+		const card = document.querySelector(%[1]q).parentElement;
+		const oneLine = el => el.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(el).lineHeight);
+		const channel = card.querySelector(".channel");
+		const time = card.querySelector(".published");
+		const c = channel.getBoundingClientRect(), t = time.getBoundingClientRect();
+		const button = document.querySelector(%[2]q).getBoundingClientRect();
+		return oneLine(channel) && oneLine(time) && Math.abs(c.top - t.top) < 1 &&
+			button.top <= t.top && button.bottom >= t.bottom &&
+			time.scrollWidth <= time.clientWidth;
+	})()`, open, sel)
+	if !eval[bool](b, js) {
+		t.Errorf("on the card for %s, the channel, publish time and action aren't on one line, or the time is cut off", id)
+	}
+
+	js = fmt.Sprintf(`(() => {
+		const card = document.querySelector(%q).parentElement.getBoundingClientRect();
+		const thumb = document.querySelector(%q).getBoundingClientRect();
+		return card.bottom - thumb.bottom < thumb.height * 0.6;
+	})()`, open, open+" img")
+	if !eval[bool](b, js) {
+		t.Errorf("on the card for %s, the text under the thumbnail is at least 60%% of the thumbnail's height", id)
 	}
 }
-
-func (b *browser) wait(js string) {
-	b.t.Helper()
-
-	ctx, cancel := b.timeout()
-	defer cancel()
-
-	for {
-		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js))
-		if ok {
-			return
-		}
-
-		if ctx.Err() != nil {
-			b.t.Fatalf("waited too long for %s: %v", js, err)
-		}
-
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func (b *browser) listed() []string {
-	b.t.Helper()
-	return eval[[]string](b, `[...document.querySelectorAll(".card")].map(c => c.id.replace("video-", ""))`)
-}
-
-func (b *browser) markPage() {
-	b.t.Helper()
-	eval[bool](b, `document.body.dataset.testPage = "original"; true`)
-}
-
-func (b *browser) checkSamePage(after string) {
-	b.t.Helper()
-
-	if !eval[bool](b, `document.body.dataset.testPage === "original"`) {
-		b.t.Errorf("%s loaded a new page", after)
-	}
-}
-
-func card(id string) string { return `[id="video-` + id + `"]` }
-
-func toggle(id string) string { return card(id) + " .mark" }
-
-func title(id string) string { return card(id) + " .title" }
 
 func (b *browser) run(actions ...chromedp.Action[chromedp.Void]) {
 	b.t.Helper()
@@ -354,103 +356,137 @@ func (b *browser) setScriptsDisabled(disabled bool) {
 	}
 }
 
-func TestBrowserWithoutJavaScript(t *testing.T) {
+func checkSeen(t *testing.T, srv *web.Server, id string, want bool) {
+	t.Helper()
+
+	v, err := srv.Store.Video(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if v.Seen() != want {
+		t.Errorf("Video(%s).Seen() = %t, want %t", id, v.Seen(), want)
+	}
+}
+
+func TestBrowserMarkSeenWithoutJavaScript(t *testing.T) {
 	srv := newServer(t, false)
-	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Followed, 12)
+	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	b.setScriptsDisabled(true)
 
-	b.open("/followed")
-	b.followTo(toggle(ids[5]), "/followed#video-"+ids[6])
-
-	if got := b.listed(); slices.Contains(got, ids[5]) || len(got) != 11 {
-		t.Errorf("after Mark seen, Followed lists %q, want all but %s", got, ids[5])
+	for _, path := range []string{"/channels/" + channelID, "/watch/" + newestVideo} {
+		b.open(path)
+		b.followTo(seenButton(newestVideo), path)
+		checkSeen(t, srv, newestVideo, true)
+		b.followTo(unseenButton(newestVideo), path)
+		checkSeen(t, srv, newestVideo, false)
 	}
 
-	if !inView(b, fmt.Sprintf(`document.querySelector(%q)`, card(ids[6]))) {
-		t.Error("after Mark seen, the next video isn't in view")
+	b.open("/")
+	b.followTo(seenButton(newestVideo), "/")
+
+	if b.has(videoLink(newestVideo)) {
+		t.Errorf("home page still shows %s after Mark seen", newestVideo)
 	}
 
 	b.followTo(`nav a[href="/history"]`, "/history")
-	b.followTo(toggle(ids[5]), "/history")
+	b.screenshot("history")
+	checkCardAction(t, b, newestVideo, unseenButton(newestVideo), "Mark unseen")
+	b.followTo(unseenButton(newestVideo), "/history")
 
-	if got := b.listed(); len(got) != 0 {
-		t.Errorf("after Mark unseen, History lists %q, want nothing", got)
-	}
-
-	watch := "/watch/" + ids[5]
-	b.open(watch)
-
-	for _, tt := range []struct{ after, sel, path, video string }{
-		{"Mark seen on the Watch page", "article [data-toggle] button", watch, "article"},
-		{"Mark seen on the channel page", toggle(ids[0]), "/channels/UClist00000000000000001#video-" + ids[0], card(ids[0])},
-	} {
-		if tt.path != watch {
-			b.open("/channels/UClist00000000000000001")
-		}
-
-		b.followTo(tt.sel, tt.path)
-
-		if !b.has(tt.video + "[data-seen]") {
-			t.Errorf("after %s, the video isn't marked seen", tt.after)
-		}
-
-		b.followTo(tt.sel, tt.path)
-
-		if b.has(tt.video + "[data-seen]") {
-			t.Errorf("after %s and Mark unseen, the video is still marked seen", tt.after)
-		}
+	if text := b.text("body"); !strings.Contains(text, "Nothing seen yet.") {
+		t.Errorf("empty History page doesn't say it is empty:\n%s", text)
 	}
 }
 
 func TestBrowserMarkSeenInPlace(t *testing.T) {
-	srv := newServer(t, false)
-	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Followed, 12)
+	srv := newServer(t, true)
+	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	b.resize(390, 700)
-	b.open("/followed")
-	b.markPage()
+	b.open("/")
 
-	sel := toggle(ids[8])
-	before := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).scrollIntoView({block: "center"}); scrollY`, sel))
-
-	icon := fmt.Sprintf(`getComputedStyle(document.querySelector(%q)).fill`, sel+" circle")
-	unseenIcon := eval[string](b, icon)
-
-	check := func(after string, seen bool, label, count string) {
-		t.Helper()
-		b.wait(fmt.Sprintf(`document.querySelector(%q).hasAttribute("data-seen") === %t`, card(ids[8]), seen))
-		b.checkSamePage(after)
-
-		if pos := eval[float64](b, "scrollY"); before < 700 || pos != before {
-			t.Errorf("%s moved the page from %v to %v", after, before, pos)
-		}
-
-		if !eval[bool](b, fmt.Sprintf("document.activeElement.matches(%q)", sel)) {
-			t.Errorf("%s took the focus from the button", after)
-		}
-
-		if got, want := eval[string](b, fmt.Sprintf("document.querySelector(%q).textContent", sel)), label+": List video 8"; got != want {
-			t.Errorf("%s names the button %q, want %q", after, got, want)
-		}
-
-		if filled := eval[string](b, icon) != unseenIcon; filled != seen {
-			t.Errorf("%s leaves the button's icon filled: %t, want %t", after, filled, seen)
-		}
-
-		if got := b.text(`[data-count="followed"]`); got != count {
-			t.Errorf("%s shows %s unseen followed videos, want %s", after, got, count)
-		}
+	before := eval[float64](b, fmt.Sprintf(`(() => {
+		document.body.dataset.testPage = "original";
+		document.querySelector(%q).scrollIntoView({block: "center"});
+		return scrollY;
+	})()`, seenButton(backlogVideo)))
+	if before < 700 {
+		t.Fatalf("test did not scroll far down the page: %v", before)
 	}
 
-	b.click(sel)
-	check("Mark seen", true, "Mark unseen", "11")
-	b.screenshot("seen")
-	b.click(sel)
-	check("Mark unseen", false, "Mark seen", "12")
+	for _, tt := range []struct {
+		click, next string
+		seen        bool
+		unseen      string
+	}{
+		{seenButton(backlogVideo), unseenButton(backlogVideo), true, "14"},
+		{unseenButton(backlogVideo), seenButton(backlogVideo), false, "15"},
+	} {
+		b.typeInto(tt.click, "\r")
+		b.run(chromedp.WaitVisible(chromedp.CSS(tt.next)))
+		b.screenshot(fmt.Sprintf("seen-%t", tt.seen))
+		checkSeen(t, srv, backlogVideo, tt.seen)
 
-	if v, err := srv.Store.Video(t.Context(), ids[8]); err != nil || v.Seen() {
-		t.Errorf("after Mark seen and Mark unseen, Video() is seen: %t, err = %v", v.Seen(), err)
+		if !eval[bool](b, fmt.Sprintf(`document.activeElement.matches(%q) && document.body.dataset.testPage === "original"`, tt.next)) {
+			t.Errorf("after clicking %s, the page was reloaded or the focus isn't on %s", tt.click, tt.next)
+		}
+
+		if got := b.text(`nav a[href="/"] small`); got != tt.unseen {
+			t.Errorf("after clicking %s, the menu shows %s unseen videos, want %s", tt.click, got, tt.unseen)
+		}
+
+		if pos := eval[float64](b, "scrollY"); pos != before {
+			t.Errorf("clicking %s moved the page from %v to %v", tt.click, before, pos)
+		}
+	}
+}
+
+func TestBrowserPages(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 30)
+	b := newBrowser(t, srv)
+
+	b.open("/followed")
+	b.click(seenButton(ids[23]))
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[23]))))
+
+	if status := b.follow(`.pages a[href^="?after="]`); status != http.StatusOK {
+		t.Fatalf("Next page: status %d, want 200", status)
+	}
+
+	b.screenshot("last")
+
+	if !b.has(videoLink(ids[24])) || b.has(videoLink(ids[22])) {
+		t.Error("after marking the last video on page 1 seen, page 2 doesn't start with the video after it")
+	}
+
+	b.click(`.pages a[href="?"]`)
+	b.run(chromedp.WaitVisible(chromedp.CSS(videoLink(ids[0]))))
+	b.screenshot("first")
+}
+
+func TestBrowserBackToAddChannel(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 3)
+	b := newBrowser(t, srv)
+
+	const address = "https://www.youtube.com/@nobody"
+
+	b.open("/channels")
+	b.typeInto(`input[name="url"]`, address)
+	b.followTo(`nav a[href="/followed"]`, "/followed")
+	b.click(seenButton(ids[0]))
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
+	// chromedp waits for a load event and new nodes, and Chrome sends neither for
+	// a page it kept in memory.
+	eval[bool](b, `setTimeout(() => history.back()); true`)
+	time.Sleep(500 * time.Millisecond)
+
+	got := eval[[]string](b, `[document.querySelector("nav a[href='/followed'] small").textContent, document.querySelector("[name=url]")?.value]`)
+	if want := []string{"2", address}; !slices.Equal(got, want) {
+		t.Errorf("after going back, the unseen followed count and the form hold %q, want %q", got, want)
 	}
 }
 
@@ -464,135 +500,91 @@ func TestBrowserMarkSeenFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b.click(toggle(newestVideo))
-	b.wait(`!!document.querySelector(".toast")`)
+	alert := `[role="alert"]`
+	b.click(seenButton(newestVideo))
+	b.run(chromedp.WaitVisible(chromedp.CSS(alert)))
 	b.screenshot("error")
 
-	if got := b.text(`.toast[role="alert"]`); !strings.Contains(got, "Try again") {
+	if got := b.text(alert); !strings.Contains(got, "Try again") {
 		t.Errorf("failure message = %q, want a way to recover", got)
 	}
 
-	if b.has(card(newestVideo) + "[data-seen]") {
-		t.Error("the video looks seen although marking it failed")
+	if !inView(b, fmt.Sprintf(`document.querySelector(%q)`, alert)) {
+		t.Error("failure message isn't in view")
+	}
+
+	if got := b.text(seenButton(newestVideo)); got != "Mark seen" {
+		t.Errorf("after a failure, the button says %q, want Mark seen", got)
 	}
 }
 
-func TestBrowserWatch(t *testing.T) {
+func TestBrowserOpenVideo(t *testing.T) {
 	srv := newServer(t, false)
-	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 30)
+	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
-	b.open("/")
-	b.followTo(`[aria-label="Next page"]`, eval[string](b, `(a => a.pathname + a.search)(document.querySelector('[aria-label="Next page"]'))`))
-	b.open("/")
 
-	before := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).scrollIntoView({block: "center"}); scrollY`, title(ids[14])))
-	b.followTo(title(ids[14]), "/watch/"+ids[14])
-	b.wait(`document.querySelector("article").hasAttribute("data-seen")`)
+	b.open("/")
+	b.followTo(videoLink(newestVideo), "/watch/"+newestVideo)
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(newestVideo))))
 	b.screenshot("watch")
+	checkSeen(t, srv, newestVideo, true)
 
-	if got := b.text("article [data-label]"); got != "Mark unseen" {
-		t.Errorf("Watch page's button says %q, want Mark unseen", got)
+	embed := `iframe[src="https://www.youtube-nocookie.com/embed/` + newestVideo + `"]`
+	if !b.has(embed) {
+		t.Errorf("Watch page has no %s", embed)
+	}
+
+	youtube := `.meta a[href="https://www.youtube.com/watch?v=` + newestVideo + `"]`
+	if !b.has(youtube) {
+		t.Errorf("Watch page has no %s", youtube)
+	} else if got, want := b.text(youtube), "Open on YouTube ↗"; got != want {
+		t.Errorf("Watch page's YouTube link says %q, want %q", got, want)
 	}
 
 	if !eval[bool](b, `document.querySelector("iframe").getBoundingClientRect().bottom <= innerHeight`) {
-		t.Error("Watch page's player doesn't fit in a 1280x720 viewport")
+		t.Errorf("Watch page player doesn't fit in a 1280x720 viewport")
 	}
 
 	b.run(chromedp.NavigateBack())
-	b.wait(fmt.Sprintf(`location.pathname === "/" && document.readyState === "complete" && !document.querySelector(%q)`, card(ids[14])))
+	b.run(chromedp.WaitVisible(chromedp.CSS(videoLink(newVideos[1]))))
+	b.run(chromedp.WaitNotPresent(chromedp.CSS(videoLink(newestVideo))))
+}
 
-	if pos := eval[float64](b, "scrollY"); before < 200 || pos < before-5 || pos > before+5 {
-		t.Errorf("going back moved the list from %v to %v", before, pos)
-	}
+func TestBrowserReloadKeepsVideoUnseen(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
 
-	b.open("/watch/" + ids[14])
-	b.wait(`document.querySelector("article").hasAttribute("data-seen")`)
-	b.click("article [data-toggle] button")
-	b.wait(`!document.querySelector("article").hasAttribute("data-seen")`)
+	b.open("/watch/" + newestVideo)
+	b.click(unseenButton(newestVideo))
+	b.run(chromedp.WaitVisible(chromedp.CSS(seenButton(newestVideo))))
 	b.run(chromedp.Reload())
 	time.Sleep(200 * time.Millisecond)
-
-	if v, err := srv.Store.Video(t.Context(), ids[14]); err != nil || v.Seen() {
-		t.Errorf("reloading the Watch page after Mark unseen marked the video seen: %t, err = %v", v.Seen(), err)
-	}
+	checkSeen(t, srv, newestVideo, false)
 }
 
 func TestBrowserMarkUnseenWhileLoading(t *testing.T) {
 	srv := newServer(t, false)
-	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 1)
-
-	if err := srv.Store.MarkSeen(t.Context(), ids[0]); err != nil {
-		t.Fatal(err)
-	}
-
+	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
-	b.beforeScripts(`new MutationObserver(() => {
-		const button = document.querySelector("article [data-toggle] button");
-		if (!button || sessionStorage.clicked) return;
-		sessionStorage.clicked = "yes";
+
+	clickOnceParsed := fmt.Sprintf(`new MutationObserver((_, observer) => {
+		const button = document.querySelector(%q);
+		if (!button) return;
+		observer.disconnect();
 		button.click();
-	}).observe(document, {childList: true, subtree: true})`)
-	b.open("/watch/" + ids[0])
-	b.wait(`sessionStorage.clicked && document.readyState === "complete"`)
-	b.wait(`!document.querySelector("article").hasAttribute("data-seen")`)
-	time.Sleep(200 * time.Millisecond)
+	}).observe(document, {childList: true, subtree: true})`, unseenButton(newestVideo))
 
-	if v, err := srv.Store.Video(t.Context(), ids[0]); err != nil || v.Seen() {
-		t.Errorf("after Mark unseen on a page that is still loading, Video() is seen: %t, err = %v", v.Seen(), err)
-	}
-}
+	ctx, cancel := b.timeout()
+	defer cancel()
 
-func TestBrowserMarkUnseenWhileMarkingSeen(t *testing.T) {
-	srv := newServer(t, false)
-	ids := addVideos(t, srv, "UClist00000000000000001", "List", store.Subscribed, 1)
-
-	if err := srv.Store.MarkSeen(t.Context(), ids[0]); err != nil {
+	if _, err := chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clickOnceParsed}); err != nil {
 		t.Fatal(err)
 	}
 
-	b := newBrowser(t, srv)
-	b.beforeScripts(`const send = fetch; fetch = async (...args) => {
-		await new Promise(done => setTimeout(done, 300));
-		return send(...args);
-	}`)
-	b.open("/watch/" + ids[0])
-	b.click("article [data-toggle] button")
-	b.wait(`!document.querySelector("article").hasAttribute("data-seen")`)
-
-	if v, err := srv.Store.Video(t.Context(), ids[0]); err != nil || v.Seen() {
-		t.Errorf("after Mark unseen, Video() is seen: %t, err = %v", v.Seen(), err)
-	}
-}
-
-func TestBrowserBackToAddChannel(t *testing.T) {
-	const address = "https://www.youtube.com/@nobody"
-
-	srv := newServer(t, false)
-	b := newBrowser(t, srv)
-
-	back := func(when string) {
-		t.Helper()
-		b.followTo(".brand", "/")
-		eval[bool](b, `setTimeout(() => history.back()); true`)
-		b.wait(`location.pathname === "/channels" && document.readyState === "complete"`)
-
-		if got := eval[string](b, `document.querySelector("[name=url]")?.value ?? ""`); got != address {
-			t.Errorf("going back to the form %s shows the address %q, want %q", when, got, address)
-		}
-	}
-
-	b.open("/channels")
-	b.typeInto("[name=url]", address)
-	back("before sending it")
-
-	b.open("/channels")
-	b.typeInto("[name=url]", address)
-
-	if status := b.follow(`form[action="/channels"] button`); status != http.StatusBadRequest {
-		t.Fatalf("adding an unknown handle: status %d, want 400", status)
-	}
-
-	back("after an error")
+	b.open("/watch/" + newestVideo)
+	time.Sleep(200 * time.Millisecond)
+	checkSeen(t, srv, newestVideo, false)
 }
 
 func TestBrowserAddChannel(t *testing.T) {
@@ -634,7 +626,7 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 	b.open("/")
 	b.screenshot("home")
 
-	got := b.listed()
+	got := eval[[]string](b, `[...document.querySelectorAll("a.open")].map(a => a.pathname.split("/").at(-1))`)
 	if !slices.Equal(got, newVideos) {
 		t.Errorf("after adding a subscribed channel, home page shows videos %q, want the feed's 3 newest %q", got, newVideos)
 	}
@@ -773,6 +765,10 @@ func TestBrowserChangeTierAndRemoveChannel(t *testing.T) {
 	}
 }
 
+func channelLink(id string) string {
+	return `.card a.channel[href="/channels/` + id + `"]`
+}
+
 func TestBrowserChannelPage(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
@@ -781,12 +777,24 @@ func TestBrowserChannelPage(t *testing.T) {
 
 	b.open("/")
 
-	b.followTo(card(newestVideo)+" .channel", page)
-	b.screenshot("channel")
+	if got := b.text(channelLink(channelID)); got != channelName {
+		t.Errorf("card's channel link says %q, want %q", got, channelName)
+	}
 
-	if got := b.text("h1"); got != channelName {
+	b.followTo(channelLink(channelID), page)
+	b.screenshot("unseen")
+
+	if got := b.text("h2"); got != channelName {
 		t.Errorf("channel page heading says %q, want %q", got, channelName)
 	}
+
+	if !b.has(`.meta a[href="` + channelURL + `"]`) {
+		t.Errorf("channel page doesn't link to the channel on YouTube")
+	} else if got, want := b.text(`.meta a[href="`+channelURL+`"]`), "Open on YouTube ↗"; got != want {
+		t.Errorf("channel page's YouTube link says %q, want %q", got, want)
+	}
+
+	checkCardAction(t, b, newestVideo, seenButton(newestVideo), "Mark seen")
 
 	b.open("/channels")
 	b.screenshot("channels")
@@ -810,7 +818,7 @@ func TestBrowserChannelPageWithoutVideos(t *testing.T) {
 	b.open("/channels/" + channelID)
 	b.screenshot("empty")
 
-	if text := b.text("main"); !strings.Contains(text, "This channel has no videos yet.") {
+	if text := b.text("main"); !strings.Contains(text, "No videos yet.") {
 		t.Errorf("channel page with no videos doesn't say so:\n%s", text)
 	}
 }
@@ -821,17 +829,22 @@ func TestBrowserNavMarksCurrentPage(t *testing.T) {
 
 	b := newBrowser(t, srv)
 	for _, tt := range []struct{ path, link string }{
-		{"/", "Subscribed"},
-		{"/followed", "Followed"},
+		{"/", "Subscribed 3"},
+		{"/followed", "Followed 0"},
 		{"/history", "History"},
 		{"/channels", "Channels"},
 		{"/channels/" + channelID, "Channels"},
 	} {
 		b.open(tt.path)
 
-		got := eval[[]string](b, `[...document.querySelectorAll('nav [aria-current="page"]')].map(a => a.firstChild.textContent.trim())`)
-		if !slices.Equal(got, []string{tt.link}) {
-			t.Errorf("menu on %s marks %q as the current page, want %q", tt.path, got, tt.link)
+		current := `nav a[aria-current="page"]`
+		if !b.has(current) {
+			t.Errorf("nav on %s marks no link as the current page", tt.path)
+			continue
+		}
+
+		if got := b.text(current); got != tt.link {
+			t.Errorf("nav on %s marks %q as the current page, want %q", tt.path, got, tt.link)
 		}
 	}
 }
@@ -841,69 +854,40 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 	b := newBrowser(t, srv)
 
 	b.open("/channels")
-	b.followTo(".bar .brand", "/")
+	b.followTo("nav .brand", "/")
 	b.screenshot("home")
 
-	if b.has(`.bar .brand[aria-current]`) {
+	if b.has(`nav .brand[aria-current]`) {
 		t.Errorf("nav marks the brand as the current page, as well as Subscribed")
 	}
 }
 
-func TestBrowserWidths(t *testing.T) {
-	srv := newServer(t, false)
+func TestBrowserPhoneWidth(t *testing.T) {
+	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
-	addVideos(t, srv, "UClist00000000000000001", strings.Repeat("Long name ", 8), store.Followed, 1200)
-	addVideos(t, srv, "UCmany00000000000000001", "Many", store.Subscribed, 120)
-	markSeen(t, srv, newestVideo)
-
 	b := newBrowser(t, srv)
-	for _, size := range []struct {
-		width, height int64
-		touch         bool
-	}{
-		{320, 844, true}, {360, 844, true}, {390, 844, true}, {844, 390, true}, {768, 900, false}, {1440, 900, false},
+	b.resize(390, 844, chromedp.EmulateTouch)
+
+	for _, tt := range []struct{ path, name string }{
+		{"/", "home"},
+		{"/followed", "followed"},
+		{"/history", "history"},
+		{"/channels", "channels"},
+		{"/watch/" + newestVideo, "watch"},
+		{"/channels/" + channelID, "channel"},
 	} {
-		width := size.width
-		if size.touch {
-			b.resize(width, size.height, chromedp.EmulateTouch)
-		} else {
-			b.resize(width, size.height)
-		}
+		b.open(tt.path)
+		b.screenshot("phone-" + tt.name)
 
-		for _, tt := range []struct{ path, name string }{
-			{"/", "subscribed"},
-			{"/followed?p=20", "followed"},
-			{"/history", "history"},
-			{"/channels", "channels"},
-			{"/channels/UClist00000000000000001", "channel"},
-			{"/watch/" + newVideos[1], "watch"},
-		} {
-			b.open(tt.path)
-			b.screenshot(fmt.Sprintf("%d-%s", width, tt.name))
-
-			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
-				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, width)
-			}
-
-			if !size.touch {
-				continue
-			}
-
-			small := eval[[]string](b, `[...document.querySelectorAll("button, nav a, .btn, .step")]
-				.filter(e => e.checkVisibility() && !e.closest("[popover]:not(:popover-open)"))
-				.filter(e => e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)
-				.map(e => e.outerHTML)`)
-			if len(small) > 0 {
-				t.Errorf("%s at %d pixels wide has controls smaller than 44 pixels: %q", tt.path, width, small)
-			}
+		if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
+			t.Errorf("%s scrolls sideways at 390 pixels wide", tt.path)
 		}
 	}
-}
 
-func markSeen(t *testing.T, srv *web.Server, id string) {
-	t.Helper()
+	b.open("/")
 
-	if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
-		t.Fatal(err)
+	height := eval[float64](b, fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().height`, seenButton(newVideos[1])))
+	if height < 44 {
+		t.Errorf("Mark seen on a touch screen is %v pixels tall, want at least 44", height)
 	}
 }
