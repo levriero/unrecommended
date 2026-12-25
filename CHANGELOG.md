@@ -8,7 +8,7 @@
 
 ## v0.7.0
 
-- The Watch page lists up to seven of the channel's latest videos, and the channel's name links to its page.
+- The Watch page lists up to seven of the channel's latest videos, beside a smaller player on wide windows and below the player on others. The channel's name links to its page.
 - Channel names and titles that are one long word no longer make a page scroll sideways on a phone.
 
 ## v0.6.0

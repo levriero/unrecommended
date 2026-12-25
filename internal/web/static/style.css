@@ -537,7 +537,7 @@ button svg {
 	}
 
 	.card {
-		grid-template: auto 1fr / 42% 1fr auto;
+		grid-template-columns: 42% 1fr auto;
 		column-gap: .75rem;
 
 		.thumb {
@@ -549,12 +549,8 @@ button svg {
 			border-radius: 8px;
 		}
 
-		.meta {
-			grid-area: 2 / 2;
-		}
-
 		form {
-			grid-area: 1 / 3 / -1;
+			grid-row-start: 1;
 		}
 
 		.picture,
