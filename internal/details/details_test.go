@@ -38,17 +38,17 @@ func TestUpdate(t *testing.T) {
 	})
 	mux.HandleFunc("POST /player", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), `"broken"`) {
+		switch {
+		case strings.Contains(string(body), `"broken"`):
 			requests = append(requests, "broken")
-
 			w.WriteHeader(http.StatusInternalServerError)
-
-			return
+		case strings.Contains(string(body), `"missing"`):
+			requests = append(requests, "missing")
+			w.Write([]byte(`{}`))
+		default:
+			requests = append(requests, "length")
+			w.Write([]byte(`{"videoDetails": {"lengthSeconds": "90"}}`))
 		}
-
-		requests = append(requests, "length")
-
-		w.Write([]byte(`{"videoDetails": {"lengthSeconds": "90"}}`))
 	})
 
 	srv := httptest.NewServer(mux)
@@ -79,6 +79,7 @@ func TestUpdate(t *testing.T) {
 		{"nothing new", []string{"v2", "v1"}, nil, false},
 		{"new video", []string{"v3", "v2", "v1"}, []string{"picture", "length"}, false},
 		{"error", []string{"broken", "v4", "v3"}, []string{"picture", "broken"}, true},
+		{"missing video", []string{"missing", "v5", "v3"}, []string{"picture", "missing", "length"}, true},
 	} {
 		requests = nil
 
@@ -97,12 +98,14 @@ func TestUpdate(t *testing.T) {
 		}
 	}
 
-	v, err := s.Video(t.Context(), "v3")
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, id := range []string{"v3", "v5"} {
+		v, err := s.Video(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if v.Length != 90*time.Second || v.ChannelPicture != "https://example.com/a=s176" {
-		t.Errorf("Video() = %+v, want a length of 1m30s and a picture", v)
+		if v.Length != 90*time.Second || v.ChannelPicture != "https://example.com/a=s176" {
+			t.Errorf("Video(%s) = %+v, want a length of 1m30s and a picture", id, v)
+		}
 	}
 }

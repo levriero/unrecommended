@@ -26,7 +26,8 @@ var webClient = json.RawMessage(`{"client": {"clientName": "WEB", "clientVersion
 
 var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
-var errNotFound = errors.New("not found")
+// ErrNotFound indicates a missing video or channel picture.
+var ErrNotFound = errors.New("not found")
 
 // A Client calls the API. The zero value is ready to use. Its methods don't
 // retry.
@@ -51,7 +52,7 @@ func (c *Client) VideoLength(ctx context.Context, videoID string) (time.Duration
 	}
 
 	if reply.Video == nil {
-		return 0, fmt.Errorf("youtube: length of video %s: %w", videoID, errNotFound)
+		return 0, fmt.Errorf("youtube: length of video %s: %w", videoID, ErrNotFound)
 	}
 
 	return time.Duration(reply.Video.Seconds) * time.Second, nil
@@ -80,7 +81,7 @@ func (c *Client) ChannelPicture(ctx context.Context, channelID string) (string, 
 
 	pictures := reply.Metadata.Channel.Avatar.Thumbnails
 	if len(pictures) == 0 {
-		return "", fmt.Errorf("youtube: picture of channel %s: %w", channelID, errNotFound)
+		return "", fmt.Errorf("youtube: picture of channel %s: %w", channelID, ErrNotFound)
 	}
 
 	// YouTube's image server scales a picture to the size after the "=".
@@ -121,7 +122,7 @@ func (c *Client) call(ctx context.Context, method string, r request, fields stri
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return errNotFound
+		return ErrNotFound
 	}
 
 	if resp.StatusCode != http.StatusOK {
