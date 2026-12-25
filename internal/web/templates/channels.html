@@ -8,9 +8,9 @@
 </div>
 <form class="add" id="add" method="post" action="/channels"{{if not .Error}} popover{{end}}>
 	{{with .Error}}
-		<p class="error" role="alert">{{.}}</p>
+		<p class="error" id="add-error" role="alert">{{.}}</p>
 	{{end}}
-	<input class="url" name="url" aria-label="Channel URL" placeholder="https://www.youtube.com/@name" value="{{.URL}}" required autofocus>
+	<input class="url" name="url" aria-label="Channel URL" placeholder="https://www.youtube.com/@name" value="{{.URL}}" required autofocus{{if .Error}} aria-describedby="add-error"{{end}}>
 	<span class="tiers">
 		<label><input type="radio" name="tier" value="subscribed"{{if eq .Tier "subscribed"}} checked{{end}}> Subscribed</label>
 		<label><input type="radio" name="tier" value="followed"{{if eq .Tier "followed"}} checked{{end}}> Followed</label>

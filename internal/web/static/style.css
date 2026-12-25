@@ -84,6 +84,7 @@ h3 {
 }
 
 .heading {
+	flex-wrap: wrap;
 	justify-content: space-between;
 	margin: 1.5rem 0 .75rem;
 
@@ -426,8 +427,9 @@ button svg {
 	}
 
 	.picture {
-		width: 5.5rem;
-		height: 5.5rem;
+		width: min(5.5rem, 100%);
+		height: auto;
+		aspect-ratio: 1;
 	}
 
 	.name {
@@ -449,6 +451,8 @@ button svg {
 }
 
 .options {
+	width: max-content;
+	position-anchor: auto;
 	position-area: bottom span-left;
 	position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
 	padding: .5rem 0;

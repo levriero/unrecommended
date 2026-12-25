@@ -80,5 +80,7 @@ function showCounts(page) {
 
 function showChannels(page) {
 	showCounts(page);
+	const focused = document.activeElement.closest(".channels a")?.getAttribute("href");
 	document.querySelector(".channels").replaceWith(page.querySelector(".channels"));
+	if (focused) document.querySelector(`.channels a[href="${focused}"]`)?.focus({preventScroll: true});
 }
