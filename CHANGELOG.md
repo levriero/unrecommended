@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.0
+
+- The app has a new look, with its own font, Roboto. The menu stays at the top while you scroll, and lists have one to four columns depending on the width of the window.
+- Mark seen and Mark unseen are icons on video cards. The icon is filled in once you've seen the video.
+- Dates between 14 and 60 days old are shown in weeks. Hover over a date to see it in full.
+
 ## v0.5.0
 
 - Subscribed and followed videos have separate pages, with 24 videos per page. The menu shows how many unseen videos each has.

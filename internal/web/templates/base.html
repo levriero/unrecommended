@@ -7,6 +7,15 @@
 	<meta name="referrer" content="strict-origin-when-cross-origin">
 	<title>{{.Title}} · Unrecommended</title>
 	<link rel="icon" href="{{static "favicon.svg"}}">
+	<link rel="preload" href="{{static "roboto.woff2"}}" as="font" type="font/woff2" crossorigin>
+	<style>
+		@font-face {
+			font-family: Roboto;
+			font-weight: 400 700;
+			font-display: swap;
+			src: url("{{static "roboto.woff2"}}") format("woff2");
+		}
+	</style>
 	<link rel="stylesheet" href="{{static "style.css"}}">
 	<script src="{{static "app.js"}}"></script>
 </head>
@@ -56,22 +65,28 @@
 		</span>
 		<span class="title">{{.Title}}</span>
 	</a>
-	<div class="footer">
-		<span class="meta">
-			{{with .ChannelPicture}}
-				<img class="picture" src="{{.}}" width="24" height="24" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
-			{{end}}
-			<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
-			<span class="published">· {{ago .Published}}</span>
-		</span>
-		{{template "mark" .}}
+	{{with .ChannelPicture}}
+		<img class="picture" src="{{.}}" width="36" height="36" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+	{{end}}
+	<div class="meta">
+		<a class="channel" href="/channels/{{.ChannelID}}" title="{{.ChannelName}}">{{.ChannelName}}</a>
+		{{template "time" .Published}}
 	</div>
+	{{template "mark" .}}
 </div>
 {{end}}
 
 {{define "mark" -}}
 <form method="post">
-	<button class="mark-seen" formaction="/videos/{{.ID}}/seen" aria-label="Mark {{.Title}} seen">Mark seen</button>
-	<button class="mark-unseen" formaction="/videos/{{.ID}}/unseen" aria-label="Mark {{.Title}} unseen">Mark unseen</button>
+	<button class="mark-seen" formaction="/videos/{{.ID}}/seen" title="Mark seen" aria-label="Mark {{.Title}} seen">{{template "check"}} <span>Mark seen</span></button>
+	<button class="mark-unseen" formaction="/videos/{{.ID}}/unseen" title="Mark unseen" aria-label="Mark {{.Title}} unseen">{{template "check"}} <span>Mark unseen</span></button>
 </form>
 {{end}}
+
+{{define "check" -}}
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16 9.6"/></svg>
+{{- end}}
+
+{{define "time" -}}
+<time datetime="{{.Format "2006-01-02"}}" title="{{.Format "2 January 2006"}}">{{ago .}}</time>
+{{- end}}
