@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/levriero/unrecommended/internal/feed"
@@ -43,6 +44,23 @@ func readFile(t *testing.T, path string) []byte {
 	}
 
 	return b
+}
+
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return s
 }
 
 func newServer(t *testing.T, dev bool) *web.Server {
@@ -78,19 +96,8 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	yt := httptest.NewServer(api)
 	t.Cleanup(yt.Close)
 
-	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-
 	return &web.Server{
-		Store:   s,
+		Store:   openStore(t),
 		Feeds:   &feed.Client{Endpoint: feeds.URL, Attempts: 1},
 		YouTube: &youtube.Client{Endpoint: yt.URL},
 		Dev:     dev,
@@ -563,18 +570,51 @@ func TestChannelPage(t *testing.T) {
 	}
 }
 
-func TestChannelsShowsFetchError(t *testing.T) {
-	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Subscribed)
+func TestChannelsPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &web.Server{Store: openStore(t)}
 
-	if err := srv.Store.RecordFetchError(t.Context(), channelID, errors.New("GET feed: 500 Internal Server Error")); err != nil {
-		t.Fatal(err)
-	}
+		for i, c := range []struct {
+			name   string
+			tier   store.Tier
+			unseen int
+		}{
+			{"Oldest", store.Followed, 0},
+			{"Older", store.Followed, 1},
+			{"Newest", store.Subscribed, 2},
+		} {
+			f := &feed.Feed{ChannelID: c.name, ChannelName: c.name, Videos: []feed.Video{
+				{ID: fmt.Sprint(i, "a")}, {ID: fmt.Sprint(i, "b")},
+			}}
+			if _, err := srv.Store.AddChannel(t.Context(), f, c.tier, c.unseen); err != nil {
+				t.Fatal(err)
+			}
 
-	resp := do(t, srv, http.MethodGet, "/channels", nil)
-	if resp.status != http.StatusOK || !strings.Contains(resp.body, "500 Internal Server Error") {
-		t.Errorf("GET /channels = %d, want 200 with the channel's error\n%s", resp.status, resp.body)
-	}
+			time.Sleep(time.Hour)
+		}
+
+		if err := srv.Store.RecordFetchError(t.Context(), "Oldest", errors.New("GET feed: 500 Internal Server Error")); err != nil {
+			t.Fatal(err)
+		}
+
+		body := do(t, srv, http.MethodGet, "/channels", nil).body
+		text := strings.Join(strings.Fields(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(body, " ")), " ")
+
+		for _, want := range []string{
+			"Checked 2 hours ago 1 not updating",
+			"Subscribed 1 Newest 2 unseen",
+			"Followed 2 Older 1 unseen",
+			"Oldest Not updating",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("GET /channels doesn't say %q\n%s", want, text)
+			}
+		}
+
+		if body := do(t, srv, http.MethodGet, "/channels/Oldest", nil).body; !strings.Contains(body, "500 Internal Server Error") {
+			t.Errorf("the page of a failing channel doesn't show its error\n%s", body)
+		}
+	})
 }
 
 func TestHostCheck(t *testing.T) {

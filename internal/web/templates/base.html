@@ -87,6 +87,17 @@
 <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16 9.6"/></svg>
 {{- end}}
 
+{{define "channel-actions" -}}
+<form class="actions" method="post">
+	{{if eq .Tier "subscribed"}}
+		<button formaction="/channels/{{.ID}}/tier" name="tier" value="followed">Move to Followed</button>
+	{{else}}
+		<button formaction="/channels/{{.ID}}/tier" name="tier" value="subscribed">Move to Subscribed</button>
+	{{end}}
+	<button class="danger" formaction="/channels/{{.ID}}/remove" onclick="return confirm('Remove {{.Name}} and its videos?')">Remove</button>
+</form>
+{{end}}
+
 {{define "time" -}}
 <time datetime="{{.Format "2006-01-02"}}" title="{{.Format "2 January 2006"}}">{{ago .}}</time>
 {{- end}}

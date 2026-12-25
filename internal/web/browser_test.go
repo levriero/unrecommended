@@ -17,6 +17,7 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
@@ -29,7 +30,7 @@ type browser struct {
 	url string
 }
 
-func newBrowser(t *testing.T, srv *web.Server) *browser {
+func newBrowser(t *testing.T, srv *web.Server, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
 
 	if testing.Short() {
@@ -44,6 +45,8 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 		chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"),
 		chromedp.Flag("no-proxy-server", true),
 	)
+	opts = append(opts, extra...)
+
 	if path := os.Getenv("CHROME_BIN"); path != "" {
 		opts = append(opts, chromedp.ExecPath(path))
 	}
@@ -445,26 +448,58 @@ func TestBrowserPages(t *testing.T) {
 	b.screenshot("first")
 }
 
+// Chrome loads a page again when going back if it hasn't kept it in memory.
+var backCases = map[string][]chromedp.ExecAllocatorOption{
+	"kept in memory": nil,
+	"loaded again":   {chromedp.Flag("disable-features", "BackForwardCache")},
+}
+
 func TestBrowserBackToAddChannel(t *testing.T) {
+	for name, opts := range backCases {
+		t.Run(name, func(t *testing.T) {
+			srv := newServer(t, false)
+			ids := addVideos(t, srv, store.Followed, 3)
+			b := newBrowser(t, srv, opts...)
+
+			const address = "https://www.youtube.com/@nobody"
+
+			b.open("/channels")
+			b.click(addButton)
+			b.typeInto(`input[name="url"]`, address)
+			b.run(chromedp.KeyEvent(kb.Escape))
+			b.followTo(`nav a[href="/followed"]`, "/followed")
+			b.click(seenButton(ids[0]))
+			b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
+			// chromedp waits for a load event and new nodes, and Chrome sends neither for
+			// a page it kept in memory.
+			eval[bool](b, `setTimeout(() => history.back()); true`)
+			time.Sleep(500 * time.Millisecond)
+
+			got := eval[[]string](b, fmt.Sprintf(`[
+				document.querySelector("nav a[href='/followed'] small").textContent,
+				document.querySelector(%q).textContent.match(/\d+ unseen/)?.[0],
+				document.querySelector("[name=url]").value,
+			]`, tile(channelID)))
+			if want := []string{"2", "2 unseen", address}; !slices.Equal(got, want) {
+				t.Errorf("after going back, the unseen followed count, the channel's tile and the form hold %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestBrowserBackToChannelsKeepsFocus(t *testing.T) {
 	srv := newServer(t, false)
-	ids := addVideos(t, srv, store.Followed, 3)
+	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
-	const address = "https://www.youtube.com/@nobody"
-
 	b.open("/channels")
-	b.typeInto(`input[name="url"]`, address)
-	b.followTo(`nav a[href="/followed"]`, "/followed")
-	b.click(seenButton(ids[0]))
-	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
-	// chromedp waits for a load event and new nodes, and Chrome sends neither for
-	// a page it kept in memory.
+	b.typeInto(tile(channelID), "\r")
+	b.run(chromedp.WaitVisible(chromedp.CSS(tierButton(channelID))))
 	eval[bool](b, `setTimeout(() => history.back()); true`)
 	time.Sleep(500 * time.Millisecond)
 
-	got := eval[[]string](b, `[document.querySelector("nav a[href='/followed'] small").textContent, document.querySelector("[name=url]")?.value]`)
-	if want := []string{"2", address}; !slices.Equal(got, want) {
-		t.Errorf("after going back, the unseen followed count and the form hold %q, want %q", got, want)
+	if !eval[bool](b, fmt.Sprintf(`document.activeElement.matches(%q)`, tile(channelID))) {
+		t.Error("after going back to Channels, the focus isn't on the channel that was opened")
 	}
 }
 
@@ -598,33 +633,76 @@ func TestBrowserMarkUnseenWhileLoading(t *testing.T) {
 	checkSeen(t, srv, newestVideo, false)
 }
 
+const addButton = `button[popovertarget="add"]`
+
+func tile(id string) string {
+	return `.tiles a[href="/channels/` + id + `"]`
+}
+
+func optionsButton(id string) string {
+	return `button[popovertarget="options-` + id + `"]`
+}
+
+func tierButton(id string) string {
+	return `button[formaction="/channels/` + id + `/tier"]`
+}
+
+func removeButton(id string) string {
+	return `button[formaction="/channels/` + id + `/remove"]`
+}
+
 func TestBrowserAddChannel(t *testing.T) {
-	srv := newServer(t, false)
-	b := newBrowser(t, srv)
+	for _, scripts := range []bool{true, false} {
+		t.Run(fmt.Sprintf("scripts=%t", scripts), func(t *testing.T) {
+			srv := newServer(t, false)
+			b := newBrowser(t, srv)
+			b.setScriptsDisabled(!scripts)
 
-	b.open("/channels")
-	b.typeInto(`input[name="url"]`, "https://www.youtube.com/@nobody")
+			b.open("/channels")
+			b.click(addButton)
+			b.screenshot("form")
 
-	if status := b.follow(`form[action="/channels"] button`); status != http.StatusBadRequest {
-		t.Errorf("adding an unknown handle: status %d, want 400", status)
+			if !eval[bool](b, `document.activeElement.name === "url"`) {
+				t.Error("Add channel doesn't move the focus to the URL field")
+			}
+
+			b.typeInto(`input[name="url"]`, "https://www.youtube.com/@nobody")
+
+			if status := b.follow(`.add button`); status != http.StatusBadRequest {
+				t.Errorf("adding an unknown handle: status %d, want 400", status)
+			}
+
+			b.screenshot("error")
+
+			if got := b.text(`.add [role="alert"]`); !strings.Contains(got, "isn't a YouTube channel") {
+				t.Errorf("after adding an unknown handle, the form says %q, want an explanation", got)
+			}
+
+			if got := b.value(`input[name="url"]`); got != "https://www.youtube.com/@nobody" {
+				t.Errorf("after the error, URL field holds %q, want the rejected URL", got)
+			}
+
+			b.open("/channels")
+			b.click(addButton)
+			b.typeInto(`input[name="url"]`, channelURL)
+			b.click(`input[name="tier"][value="followed"]`)
+			b.followTo(`.add button`, "/channels?added="+channelID)
+			b.screenshot("added")
+			checkTier(t, srv, channelID, store.Followed)
+
+			if got, want := b.text(`[role="status"]`), "Added "+channelName+" to Followed."; got != want {
+				t.Errorf("status message = %q, want %q", got, want)
+			}
+
+			b.followTo(`[role="status"] a`, "/channels/"+channelID)
+
+			b.open("/channels?added=UCnotadded")
+
+			if b.has(`[role="status"]`) {
+				t.Errorf("Channels page with an unknown added channel shows a status message: %q", b.text(`[role="status"]`))
+			}
+		})
 	}
-
-	b.screenshot("error")
-
-	if text := b.text("body"); !strings.Contains(text, "isn't a YouTube channel") {
-		t.Errorf("Channels page doesn't explain the error:\n%s", text)
-	}
-
-	if got := b.value(`input[name="url"]`); got != "https://www.youtube.com/@nobody" {
-		t.Errorf("after the error, URL field holds %q, want the rejected URL", got)
-	}
-
-	b.open("/channels")
-	b.typeInto(`input[name="url"]`, channelURL)
-	b.click(`input[name="tier"][value="followed"]`)
-	b.followTo(`form[action="/channels"] button`, "/channels?added="+channelID)
-	b.screenshot("added")
-	checkChannelRow(t, b, channelID, store.Followed)
 }
 
 func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
@@ -632,8 +710,9 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 	b := newBrowser(t, srv)
 
 	b.open("/channels")
+	b.click(addButton)
 	b.typeInto(`input[name="url"]`, channelURL)
-	b.followTo(`form[action="/channels"] button`, "/channels?added="+channelID)
+	b.followTo(`.add button`, "/channels?added="+channelID)
 	b.open("/")
 	b.screenshot("home")
 
@@ -643,155 +722,85 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 	}
 }
 
-func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
-	srv := newServer(t, false)
-	for i := range 20 {
-		f := &feed.Feed{ChannelID: fmt.Sprintf("UCfiller%014d", i), ChannelName: fmt.Sprintf("Channel %02d", i)}
-		if _, err := srv.Store.AddChannel(t.Context(), f, store.Followed, 0); err != nil {
-			t.Fatal(err)
-		}
-	}
+func checkTier(t *testing.T, srv *web.Server, id string, want store.Tier) {
+	t.Helper()
 
-	b := newBrowser(t, srv)
-
-	b.open("/channels")
-	b.typeInto(`input[name="url"]`, channelURL)
-	b.followTo(`form[action="/channels"] button`, "/channels?added="+channelID)
-	b.screenshot("added")
-
-	if !b.has(`[role="status"]`) {
-		t.Fatal("after adding a channel, Channels page shows no status message")
-	}
-
-	if got, want := b.text(`[role="status"]`), "Added "+channelName+" to Subscribed."; !strings.Contains(got, want) {
-		t.Errorf("status message = %q, want it to contain %q", got, want)
-	}
-
-	if !inView(b, `document.querySelector('[role="status"]')`) {
-		t.Errorf("status message isn't in view after adding a channel")
-	}
-
-	if !eval[bool](b, `getComputedStyle(document.querySelector('[role="status"] a')).textDecorationLine.includes("underline")`) {
-		t.Errorf("channel name in the status message isn't underlined, so it doesn't look like a link")
-	}
-
-	if got, want := eval[string](b, `getComputedStyle(document.querySelector(".channels .name a")).color`), eval[string](b, `getComputedStyle(document.body).color`); got != want {
-		t.Errorf("channel names in the Channels table are %s, want the text colour %s", got, want)
-	}
-
-	row := fmt.Sprintf(`[...document.querySelectorAll("tbody tr")].find(r => r.querySelector('a[href="/channels/%s"]'))`, channelID)
-	if inView(b, row) {
-		t.Fatalf("added channel's row is already in view, so the test can't check that the message leads to it")
-	}
-
-	bg := fmt.Sprintf(`getComputedStyle(%s).backgroundColor`, row)
-	if eval[string](b, bg) == eval[string](b, `getComputedStyle(document.querySelector("tbody tr")).backgroundColor`) {
-		t.Errorf("added channel's row looks the same as the others")
-	}
-
-	b.click(`[role="status"] a`)
-	b.screenshot("shown")
-
-	if !inView(b, row) {
-		t.Errorf("after clicking the channel's name in the status message, its row isn't in view")
-	}
-
-	b.resize(390, 844)
-	b.open("/channels?added=" + channelID)
-	b.screenshot("added-narrow")
-
-	b.open("/channels?added=UCnotadded")
-
-	if b.has(`[role="status"]`) {
-		t.Errorf("Channels page with an unknown added channel shows a status message: %q", b.text(`[role="status"]`))
-	}
-}
-
-func TestBrowserChannelsTableKeepsWordsWhole(t *testing.T) {
-	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Subscribed)
-
-	fetchErr := errors.New(`feed: Get "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF_BzFbxG2za3bp5NRRRXJSw": connection refused`)
-	if err := srv.Store.RecordFetchError(t.Context(), channelID, fetchErr); err != nil {
-		t.Fatal(err)
-	}
-
-	b := newBrowser(t, srv)
-	b.resize(768, 900)
-	b.open("/channels")
-	b.screenshot("error")
-
-	if got := eval[int](b, `(r => (r.selectNodeContents(document.querySelector("td.tier")), r.getClientRects().length))(document.createRange())`); got != 1 {
-		t.Errorf("the tier in the Channels table is split over %d lines", got)
+	if got := channelTier(t, srv, id); got != want {
+		t.Errorf("channel %s is %s, want %s", id, got, want)
 	}
 }
 
 func inView(b *browser, el string) bool {
 	b.t.Helper()
-	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.bottom <= innerHeight)(%s.getBoundingClientRect())`, el))
+	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth)(%s.getBoundingClientRect())`, el))
 }
 
-func checkChannelRow(t *testing.T, b *browser, id string, tier store.Tier) {
-	t.Helper()
+func TestBrowserMoveAndRemoveChannel(t *testing.T) {
+	for _, path := range []string{"/channels", "/channels/" + channelID} {
+		t.Run(path, func(t *testing.T) {
+			srv := newServer(t, false)
+			addChannel(t, srv, channelURL, store.Subscribed)
+			b := newBrowser(t, srv)
 
-	row := fmt.Sprintf(`[...document.querySelectorAll("tr")].find(r => r.querySelector('a[href="/channels/%s"]'))`, id)
+			openOptions := func() {
+				if b.has(optionsButton(channelID)) {
+					b.click(optionsButton(channelID))
+				}
+			}
 
-	got := eval[[]string](b, fmt.Sprintf(`(r => r ? [r.querySelector(".name a").innerText, r.querySelector(".tier").innerText] : [])(%s)`, row))
-	if want := []string{channelName, string(tier)}; !slices.Equal(got, want) {
-		t.Errorf("Channels table row for %s shows name and tier %q, want %q", id, got, want)
+			b.open(path)
+			openOptions()
+			b.screenshot("subscribed")
+
+			if got := b.text(tierButton(channelID)); got != "Move to Followed" {
+				t.Errorf("tier button of a subscribed channel says %q, want %q", got, "Move to Followed")
+			}
+
+			b.followTo(tierButton(channelID), path)
+			checkTier(t, srv, channelID, store.Followed)
+			openOptions()
+			b.screenshot("followed")
+
+			if got := b.text(tierButton(channelID)); got != "Move to Subscribed" {
+				t.Errorf("tier button of a followed channel says %q, want %q", got, "Move to Subscribed")
+			}
+
+			if msg := b.confirm(removeButton(channelID), false); !strings.Contains(msg, channelName) {
+				t.Errorf("Remove asks %q, want a question that names %q", msg, channelName)
+			}
+
+			checkTier(t, srv, channelID, store.Followed)
+			b.confirm(removeButton(channelID), true)
+
+			if b.path() != "/channels" {
+				t.Errorf("after Remove, page is %q, want /channels", b.path())
+			}
+
+			b.screenshot("removed")
+
+			if b.has(tile(channelID)) {
+				t.Errorf("Channels page still lists %q after Remove", channelName)
+			}
+		})
 	}
 }
 
-func tierButton(id string) string {
-	return `form[action="/channels/` + id + `/tier"] button`
-}
-
-func removeButton(id string) string {
-	return `form[action="/channels/` + id + `/remove"] button`
-}
-
-func TestBrowserChangeTierAndRemoveChannel(t *testing.T) {
+func TestBrowserMoveAndRemoveChannelWithoutJavaScript(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
+	b.setScriptsDisabled(true)
 
 	b.open("/channels")
-	b.screenshot("subscribed")
-
-	if got := b.text(tierButton(channelID)); got != "Move to Followed" {
-		t.Errorf("tier button of a subscribed channel says %q, want %q", got, "Move to Followed")
-	}
-
+	b.click(optionsButton(channelID))
 	b.followTo(tierButton(channelID), "/channels")
-	b.screenshot("followed")
-	checkChannelRow(t, b, channelID, store.Followed)
+	checkTier(t, srv, channelID, store.Followed)
 
-	if got := b.text(tierButton(channelID)); got != "Move to Subscribed" {
-		t.Errorf("tier button of a followed channel says %q, want %q", got, "Move to Subscribed")
-	}
+	b.click(optionsButton(channelID))
+	b.followTo(removeButton(channelID), "/channels")
 
-	if msg := b.confirm(removeButton(channelID), false); !strings.Contains(msg, channelName) {
-		t.Errorf("Remove asks %q, want a question that names %q", msg, channelName)
-	}
-
-	if !b.has(removeButton(channelID)) {
-		t.Fatalf("Channels page doesn't list %q after Remove was cancelled", channelName)
-	}
-
-	b.confirm(removeButton(channelID), true)
-
-	if b.path() != "/channels" {
-		t.Errorf("after Remove, page is %q, want /channels", b.path())
-	}
-
-	b.screenshot("removed")
-
-	if b.has(removeButton(channelID)) {
+	if b.has(tile(channelID)) {
 		t.Errorf("Channels page still lists %q after Remove", channelName)
-	}
-
-	if text := b.text("body"); !strings.Contains(text, "No channels yet.") {
-		t.Errorf("Channels page with no channels doesn't say so:\n%s", text)
 	}
 }
 
@@ -828,13 +837,7 @@ func TestBrowserChannelPage(t *testing.T) {
 
 	b.open("/channels")
 	b.screenshot("channels")
-
-	youtube := `.name a[href="` + channelURL + `"]`
-	if got := eval[string](b, fmt.Sprintf(`document.querySelector(%q).getAttribute("aria-label")`, youtube)); got != "Open "+channelName+" on YouTube" {
-		t.Errorf("Channels page's YouTube link has label %q, want %q", got, "Open "+channelName+" on YouTube")
-	}
-
-	b.followTo(`.name a[href="`+page+`"]`, page)
+	b.followTo(tile(channelID), page)
 }
 
 func TestBrowserChannelPageWithoutVideos(t *testing.T) {
@@ -934,6 +937,19 @@ func TestBrowserPhoneWidths(t *testing.T) {
 			if len(small) > 0 {
 				t.Errorf("%s at %d pixels wide has controls smaller than 44 pixels: %q", tt.path, size.width, small)
 			}
+		}
+
+		b.open("/channels")
+
+		for _, id := range []string{"add", "options-" + channelID, "options-" + longID} {
+			b.click(`[popovertarget="` + id + `"]`)
+			b.screenshot(fmt.Sprintf("%d-%s", size.width, id))
+
+			if !inView(b, `document.querySelector(":popover-open")`) {
+				t.Errorf("at %d pixels wide, #%s opens partly out of view", size.width, id)
+			}
+
+			b.run(chromedp.KeyEvent(kb.Escape))
 		}
 	}
 }

@@ -612,6 +612,10 @@ func TestUnseenCounts(t *testing.T) {
 	if n, err := s.UnseenCounts(t.Context()); err != nil || n != (store.UnseenCounts{Subscribed: 1, Followed: 2}) {
 		t.Errorf("UnseenCounts() = %+v, %v, want 1 subscribed and 2 followed", n, err)
 	}
+
+	if c, err := s.Channel(t.Context(), chanA); err != nil || c.Unseen != 2 {
+		t.Errorf("Channel().Unseen = %d, %v, want 2", c.Unseen, err)
+	}
 }
 
 func TestPagesDoNotSkipOrRepeatVideos(t *testing.T) {

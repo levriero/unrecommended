@@ -55,6 +55,9 @@ type Channel struct {
 	// hasn't stored one.
 	Picture string
 
+	// Unseen is how many of the channel's videos are unseen.
+	Unseen int
+
 	// LastSuccess is when the channel's feed was last fetched successfully,
 	// counting the fetch that added the channel.
 	LastSuccess time.Time
@@ -205,7 +208,7 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen 
 		return Channel{}, fmt.Errorf("store: add channel %s: %w", f.ChannelID, err)
 	}
 
-	return Channel{ID: f.ChannelID, Name: f.ChannelName, Tier: tier, LastSuccess: fromMillis(now.UnixMilli())}, nil
+	return Channel{ID: f.ChannelID, Name: f.ChannelName, Tier: tier, Unseen: unseen, LastSuccess: fromMillis(now.UnixMilli())}, nil
 }
 
 // Channel returns the channel with the given ID.
@@ -520,7 +523,8 @@ func execOne(ctx context.Context, q querier, query string, args ...any) error {
 	return nil
 }
 
-const channelColumns = "id, name, tier, last_success_at, last_error, failing_since, picture"
+const channelColumns = "id, name, tier, last_success_at, last_error, failing_since, picture, " +
+	"(SELECT count(*) FROM video WHERE channel_id = channel.id AND seen_at IS NULL)"
 
 func channel(ctx context.Context, q querier, id string) (Channel, error) {
 	c, err := scanChannel(q.QueryRowContext(ctx, "SELECT "+channelColumns+" FROM channel WHERE id = ?", id))
@@ -538,7 +542,7 @@ func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 		lastError    sql.Null[string]
 		failingSince sql.Null[int64]
 	)
-	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince, &c.Picture); err != nil {
+	if err := row.Scan(&c.ID, &c.Name, &c.Tier, &lastSuccess, &lastError, &failingSince, &c.Picture, &c.Unseen); err != nil {
 		return Channel{}, err
 	}
 
