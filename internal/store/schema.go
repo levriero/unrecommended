@@ -36,6 +36,8 @@ var migrations = []string{
 	WHERE seen_at IS NULL
 		AND published_at < unixepoch('now', '-15 days') * 1000
 		AND channel_id IN (SELECT id FROM channel WHERE tier = 'followed');`,
+
+	`ALTER TABLE channel ADD COLUMN removed_at INTEGER;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

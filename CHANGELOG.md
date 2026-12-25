@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.0
+
+- Moving or removing a channel shows a message with an Undo button. Remove no longer asks you to confirm.
+- A removed channel disappears at once, but its videos and history aren't deleted for at least 48 hours, so that Undo can bring them back. If you add the channel again instead, it starts from scratch.
+- Moving or removing a channel on the Channels page doesn't reload it, if JavaScript is on.
+- The database is upgraded the first time this version starts, and earlier versions can't open it afterwards. To be able to go back, stop the app and copy its database before you upgrade.
+
 ## v0.8.0
 
 - The Channels page shows channels as tiles, grouped into Subscribed and Followed. Each tile shows how many videos are unseen and whether the channel has stopped updating.

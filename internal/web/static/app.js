@@ -1,15 +1,19 @@
 // Each change waits for the one before it, so the last click decides the
-// video's state, even if it was made before the page finished loading.
+// result, even if it was made before the page finished loading.
 let saving = new Promise((resolve) => {
 	document.addEventListener("DOMContentLoaded", resolve);
 }).then(markOpenedVideo);
 
 document.addEventListener("submit", (event) => {
 	const button = event.submitter;
-	if (!button?.closest("[data-video]")) return;
+
+	let change;
+	if (button?.closest("[data-video]")) change = mark;
+	else if (button?.matches("[formaction]") && document.querySelector(".channels")) change = changeChannel;
+	else return;
 
 	event.preventDefault();
-	saving = saving.then(() => mark(button));
+	saving = saving.then(() => change(button));
 });
 
 // Browsers can go back to a page as it was left, without asking the server.
@@ -17,7 +21,7 @@ window.addEventListener("pageshow", (event) => {
 	if (!event.persisted && navigationType() !== "back_forward") return;
 
 	// Reloading would clear an address typed into the form.
-	if (document.querySelector(".add")) load(location.href, {cache: "no-cache"}).then(showChannels).catch(() => {});
+	if (document.querySelector(".add")) load(location.href, {cache: "no-cache"}).then(({page}) => showChannels(page)).catch(() => {});
 	else location.reload();
 });
 
@@ -31,27 +35,40 @@ async function markOpenedVideo() {
 }
 
 async function mark(button) {
+	const saved = await save(button);
+	if (!saved) return;
+
 	const video = button.closest("[data-video]");
-	const error = document.querySelector(".toast");
-	error.textContent = "";
-
-	const page = await load(button.formAction, {method: "POST"}).catch(() => null);
-	if (!page) {
-		error.textContent = "Couldn’t update the video. Try again.";
-		return;
-	}
-
 	const focused = button === document.activeElement;
 	const seen = button.matches(".mark-seen");
 	video.toggleAttribute("data-seen", seen);
 	if (focused) video.querySelector(seen ? ".mark-unseen" : ".mark-seen").focus({preventScroll: true});
-	showCounts(page);
+	showCounts(saved.page);
+}
+
+async function changeChannel(button) {
+	const saved = await save(button);
+	if (!saved) return;
+
+	history.replaceState(null, "", saved.url);
+	showChannels(saved.page);
+	document.querySelector(".toast[role='status']")?.focus({preventScroll: true});
+}
+
+async function save(button) {
+	const error = document.querySelector(".toast[role='alert']");
+	error.textContent = "";
+
+	const body = new URLSearchParams(new FormData(button.form, button));
+	return load(button.formAction, {method: "POST", body}).catch(() => {
+		error.textContent = "Couldn’t save the change. Try again.";
+	});
 }
 
 async function load(url, options) {
 	const response = await fetch(url, options);
 	if (!response.ok) throw new Error(response.statusText);
-	return new DOMParser().parseFromString(await response.text(), "text/html");
+	return {url: response.url, page: new DOMParser().parseFromString(await response.text(), "text/html")};
 }
 
 function showCounts(page) {
@@ -64,6 +81,6 @@ function showCounts(page) {
 function showChannels(page) {
 	showCounts(page);
 	const focused = document.activeElement.closest(".channels a")?.getAttribute("href");
-	document.querySelector(".channels").replaceWith(page.querySelector(".channels"));
+	for (const part of [".channels", ".toasts"]) document.querySelector(part).replaceWith(page.querySelector(part));
 	if (focused) document.querySelector(`.channels a[href="${focused}"]`)?.focus({preventScroll: true});
 }

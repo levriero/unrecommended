@@ -149,53 +149,6 @@ func (b *browser) followTo(sel, path string) {
 	}
 }
 
-func (b *browser) confirm(sel string, accept bool) string {
-	b.t.Helper()
-
-	ctx, cancel := b.timeout()
-	defer cancel()
-
-	dialogs := chromedp.Events(ctx, page.JavascriptDialogOpening)
-	// chromedp's click doesn't return until the dialog is answered.
-	clicked := make(chan error, 1)
-
-	go func() {
-		if !accept {
-			clicked <- chromedp.Do(ctx, chromedp.Click(chromedp.CSS(sel)))
-			return
-		}
-
-		resp, err := chromedp.RunResponse(ctx, chromedp.Click(chromedp.CSS(sel)))
-		if err == nil && resp.Status != http.StatusOK {
-			err = fmt.Errorf("status %d, want 200", resp.Status)
-		}
-
-		clicked <- err
-	}()
-
-	var msg string
-
-	for ev, err := range dialogs {
-		if err != nil {
-			b.t.Fatalf("waiting for a dialog after clicking %s: %v", sel, err)
-		}
-
-		msg = ev.Message
-
-		if _, err := chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept}); err != nil {
-			b.t.Fatalf("answering the dialog after clicking %s: %v", sel, err)
-		}
-
-		break
-	}
-
-	if err := <-clicked; err != nil {
-		b.t.Fatalf("clicking %s: %v", sel, err)
-	}
-
-	return msg
-}
-
 func (b *browser) typeInto(sel, text string) {
 	b.t.Helper()
 
@@ -509,7 +462,7 @@ func TestBrowserMarkSeenFailure(t *testing.T) {
 	b := newBrowser(t, srv)
 	b.open("/")
 
-	if err := srv.Store.RemoveChannel(t.Context(), channelID); err != nil {
+	if err := srv.Store.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -686,7 +639,7 @@ func TestBrowserAddChannel(t *testing.T) {
 			b.click(addButton)
 			b.typeInto(`input[name="url"]`, channelURL)
 			b.click(`input[name="tier"][value="followed"]`)
-			b.followTo(`.add button`, "/channels?added="+channelID)
+			b.followTo(`.add button`, changed("/channels", "added"))
 			b.screenshot("added")
 			checkTier(t, srv, channelID, store.Followed)
 
@@ -696,7 +649,7 @@ func TestBrowserAddChannel(t *testing.T) {
 
 			b.followTo(`[role="status"] a`, "/channels/"+channelID)
 
-			b.open("/channels?added=UCnotadded")
+			b.open("/channels?change=added&channel=UCnotadded")
 
 			if b.has(`[role="status"]`) {
 				t.Errorf("Channels page with an unknown added channel shows a status message: %q", b.text(`[role="status"]`))
@@ -712,7 +665,7 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 	b.open("/channels")
 	b.click(addButton)
 	b.typeInto(`input[name="url"]`, channelURL)
-	b.followTo(`.add button`, "/channels?added="+channelID)
+	b.followTo(`.add button`, changed("/channels", "added"))
 	b.open("/")
 	b.screenshot("home")
 
@@ -735,53 +688,139 @@ func inView(b *browser, el string) bool {
 	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth)(%s.getBoundingClientRect())`, el))
 }
 
-func TestBrowserMoveAndRemoveChannel(t *testing.T) {
-	for _, path := range []string{"/channels", "/channels/" + channelID} {
-		t.Run(path, func(t *testing.T) {
+const undoButton = `[role="status"] button`
+
+func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
+	srv := newServer(t, false)
+	addVideos(t, srv, store.Subscribed, 2)
+
+	for i := range 60 {
+		name := fmt.Sprintf("Channel %02d", i)
+		if i >= 30 {
+			name = "Other " + name
+		}
+
+		f := &feed.Feed{ChannelID: fmt.Sprintf("UCfiller%014d", i), ChannelName: name}
+		if _, err := srv.Store.AddChannel(t.Context(), f, store.Subscribed, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	b := newBrowser(t, srv)
+	b.open("/channels")
+
+	before := eval[float64](b, fmt.Sprintf(`(() => {
+		document.body.dataset.testPage = "original";
+		document.querySelector(%q).scrollIntoView({block: "center"});
+		return scrollY;
+	})()`, tile(channelID)))
+	if before < 200 {
+		t.Fatalf("test did not scroll far down the page: %v", before)
+	}
+
+	for _, tt := range []struct {
+		name, menu, button, message string
+		subscribed, followed        string
+	}{
+		{"move", optionsButton(channelID), tierButton(channelID), "Moved " + channelName + " to Followed. Undo", "0", "2"},
+		{"undo-move", "", undoButton, "Moved " + channelName + " to Subscribed. Undo", "2", "0"},
+		{"remove", optionsButton(channelID), removeButton(channelID), "Removed " + channelName + ". Undo", "0", "0"},
+		{"undo-remove", "", undoButton, "Restored " + channelName + ".", "2", "0"},
+	} {
+		if tt.menu != "" {
+			b.click(tt.menu)
+		}
+
+		b.click(tt.button)
+		b.run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`document.querySelector('[role="status"]')?.innerText.trim().replace(/\s+/g, " ") === %q`, tt.message)))
+		b.screenshot(tt.name)
+
+		if b.has(tile(channelID)) != (tt.name != "remove") {
+			t.Errorf("after %s, Channels lists the channel: %t", tt.name, b.has(tile(channelID)))
+		}
+
+		got := eval[[]string](b, `[...document.querySelectorAll("nav small")].map(e => e.textContent)`)
+		if want := []string{tt.subscribed, tt.followed}; !slices.Equal(got, want) {
+			t.Errorf("after %s, the menu shows %q unseen videos, want %q", tt.name, got, want)
+		}
+
+		if !eval[bool](b, `document.activeElement.matches('[role="status"]') && document.body.dataset.testPage === "original"`) {
+			t.Errorf("after %s, the page was reloaded or the focus isn't on the message", tt.name)
+		}
+
+		if pos := eval[float64](b, "scrollY"); pos != before {
+			t.Errorf("%s moved the page from %v to %v", tt.name, before, pos)
+		}
+	}
+}
+
+func TestBrowserBackAfterRemovingChannel(t *testing.T) {
+	for name, opts := range backCases {
+		t.Run(name, func(t *testing.T) {
+			const otherID = "UCother"
+
 			srv := newServer(t, false)
 			addChannel(t, srv, channelURL, store.Subscribed)
-			b := newBrowser(t, srv)
 
-			openOptions := func() {
-				if b.has(optionsButton(channelID)) {
-					b.click(optionsButton(channelID))
+			if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: otherID, ChannelName: "Other"}, store.Subscribed, 0); err != nil {
+				t.Fatal(err)
+			}
+
+			b := newBrowser(t, srv, opts...)
+
+			b.open("/channels")
+			b.click(optionsButton(channelID))
+			b.click(removeButton(channelID))
+			b.run(chromedp.WaitVisible(chromedp.CSS(undoButton)))
+
+			// chromedp can't find or click nodes in a page Chrome kept in memory.
+			do := func(js string) {
+				eval[bool](b, "setTimeout(() => "+js+"); true")
+				time.Sleep(500 * time.Millisecond)
+			}
+
+			for _, removed := range []bool{true, false} {
+				do(fmt.Sprintf(`document.querySelector(%q).click()`, tile(otherID)))
+
+				if got := eval[string](b, "location.pathname"); got != "/channels/"+otherID {
+					t.Fatalf("after opening the other channel, page is %q", got)
+				}
+
+				do("history.back()")
+
+				got := eval[[]bool](b, fmt.Sprintf(`[%q, %q].map(sel => !!document.querySelector(sel))`, tile(channelID), undoButton))
+				if want := []bool{!removed, removed}; !slices.Equal(got, want) {
+					t.Errorf("after going back with the channel removed: %t, Channels lists it and offers Undo: %t, want %t", removed, got, want)
+				}
+
+				if removed {
+					do(fmt.Sprintf(`document.querySelector(%q).click()`, undoButton))
 				}
 			}
-
-			b.open(path)
-			openOptions()
-			b.screenshot("subscribed")
-
-			if got := b.text(tierButton(channelID)); got != "Move to Followed" {
-				t.Errorf("tier button of a subscribed channel says %q, want %q", got, "Move to Followed")
-			}
-
-			b.followTo(tierButton(channelID), path)
-			checkTier(t, srv, channelID, store.Followed)
-			openOptions()
-			b.screenshot("followed")
-
-			if got := b.text(tierButton(channelID)); got != "Move to Subscribed" {
-				t.Errorf("tier button of a followed channel says %q, want %q", got, "Move to Subscribed")
-			}
-
-			if msg := b.confirm(removeButton(channelID), false); !strings.Contains(msg, channelName) {
-				t.Errorf("Remove asks %q, want a question that names %q", msg, channelName)
-			}
-
-			checkTier(t, srv, channelID, store.Followed)
-			b.confirm(removeButton(channelID), true)
-
-			if b.path() != "/channels" {
-				t.Errorf("after Remove, page is %q, want /channels", b.path())
-			}
-
-			b.screenshot("removed")
-
-			if b.has(tile(channelID)) {
-				t.Errorf("Channels page still lists %q after Remove", channelName)
-			}
 		})
+	}
+}
+
+func TestBrowserUndoFailure(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.click(optionsButton(channelID))
+	b.click(removeButton(channelID))
+	b.run(chromedp.WaitVisible(chromedp.CSS(undoButton)))
+
+	if err := srv.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	b.click(undoButton)
+	b.run(chromedp.WaitVisible(chromedp.CSS(`[role="alert"]`)))
+	b.screenshot("error")
+
+	if !visible(b, undoButton) {
+		t.Error("after Undo failed, its button isn't visible")
 	}
 }
 
@@ -793,15 +832,47 @@ func TestBrowserMoveAndRemoveChannelWithoutJavaScript(t *testing.T) {
 
 	b.open("/channels")
 	b.click(optionsButton(channelID))
-	b.followTo(tierButton(channelID), "/channels")
+	b.followTo(tierButton(channelID), changed("/channels", "moved"))
 	checkTier(t, srv, channelID, store.Followed)
+	b.followTo(undoButton, changed("/channels", "moved"))
+	checkTier(t, srv, channelID, store.Subscribed)
 
 	b.click(optionsButton(channelID))
-	b.followTo(removeButton(channelID), "/channels")
+	b.followTo(removeButton(channelID), changed("/channels", "removed"))
 
 	if b.has(tile(channelID)) {
 		t.Errorf("Channels page still lists %q after Remove", channelName)
 	}
+
+	b.followTo(undoButton, changed("/channels", "restored"))
+
+	if !b.has(tile(channelID)) {
+		t.Errorf("Channels page doesn't list %q after undoing Remove", channelName)
+	}
+}
+
+func TestBrowserMoveAndRemoveFromChannelPage(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+	page := "/channels/" + channelID
+
+	b.open(page)
+	b.followTo(tierButton(channelID), changed(page, "moved"))
+	b.screenshot("moved")
+
+	if !eval[bool](b, `document.activeElement.matches('[role="status"]')`) {
+		t.Error("after moving a channel from its own page, the focus isn't on the message")
+	}
+
+	checkTier(t, srv, channelID, store.Followed)
+	b.followTo(undoButton, changed(page, "moved"))
+	checkTier(t, srv, channelID, store.Subscribed)
+
+	b.followTo(removeButton(channelID), changed("/channels", "removed"))
+	b.screenshot("removed")
+	b.click(undoButton)
+	b.run(chromedp.WaitVisible(chromedp.CSS(tile(channelID))))
 }
 
 func channelLink(id string) string {
@@ -922,12 +993,17 @@ func TestBrowserPhoneWidths(t *testing.T) {
 			{"/watch/" + longID, "watch-long-name"},
 			{"/channels/" + channelID, "channel"},
 			{"/channels/" + longID, "channel-long-name"},
+			{"/channels/" + channelID + "?change=moved&channel=" + longID, "message"},
 		} {
 			b.open(tt.path)
 			b.screenshot(fmt.Sprintf("%d-%s", size.width, tt.name))
 
 			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
 				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, size.width)
+			}
+
+			if eval[bool](b, `scrollTo(0, document.documentElement.scrollHeight), document.querySelector(".toasts").getBoundingClientRect().top < document.querySelector("main").getBoundingClientRect().bottom - 1`) {
+				t.Errorf("at the end of %s at %d pixels wide, the message covers the page", tt.path, size.width)
 			}
 
 			small := eval[[]string](b, `[...document.querySelectorAll("nav a, button")]

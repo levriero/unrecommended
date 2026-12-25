@@ -6,16 +6,6 @@
 		<button popovertarget="add">Add channel</button>
 	{{end}}
 </div>
-{{with .Added}}
-	<p class="notice" role="status">
-		Added <a href="/channels/{{.ID}}">{{.Name}}</a> to
-		{{if eq .Tier "subscribed"}}
-			Subscribed
-		{{- else}}
-			Followed
-		{{- end}}.
-	</p>
-{{end}}
 <form class="add" id="add" method="post" action="/channels"{{if not .Error}} popover{{end}}>
 	{{with .Error}}
 		<p class="error" id="add-error" role="alert">{{.}}</p>
@@ -40,7 +30,7 @@
 	{{template "tiles" .Followed}}
 </div>
 {{end}}
-{{template "foot"}}
+{{template "foot" .}}
 
 {{define "tiles" -}}
 {{if .}}
