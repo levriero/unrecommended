@@ -34,8 +34,6 @@ linters:
           - gosec
   settings:
     depguard:
-      # Each package may import only what its rule allows. The other rule covers
-      # packages without one.
       rules:
         youtube:
           list-mode: strict
@@ -73,7 +71,6 @@ linters:
           files: ["**/internal/web/*.go", "!$test"]
           allow:
             - $gostd
-            - github.com/levriero/unrecommended/internal/web$
             - github.com/levriero/unrecommended/internal/details$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
@@ -86,13 +83,14 @@ linters:
             - github.com/levriero/unrecommended/internal/details$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
-            - github.com/chromedp
+            - github.com/chromedp/
         cmd:
           list-mode: strict
           files: ["**/cmd/**/*.go"]
           allow:
             - $gostd
             - github.com/levriero/unrecommended/internal/
+        # New packages can use only the standard library until listed above.
         other:
           list-mode: strict
           files:
