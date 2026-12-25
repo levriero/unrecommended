@@ -1,5 +1,5 @@
-// Package youtube looks up channel and video details through the undocumented
-// API used by YouTube’s website.
+// Package youtube reads channel feeds, and looks up channel and video details
+// through the undocumented API used by YouTube’s website.
 package youtube
 
 import (
@@ -29,14 +29,24 @@ var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 // ErrNotFound indicates a missing video or channel picture.
 var ErrNotFound = errors.New("not found")
 
-// A Client calls the API. The zero value is ready to use. Its methods don't
-// retry.
+// A Client reads feeds and calls the API. The zero value is ready to use. Only
+// Feed retries.
 type Client struct {
 	// HTTPClient defaults to a client with a 30-second timeout.
 	HTTPClient *http.Client
 
 	// Endpoint defaults to [DefaultEndpoint].
 	Endpoint string
+
+	// FeedEndpoint defaults to [DefaultFeedEndpoint].
+	FeedEndpoint string
+
+	// FeedAttempts defaults to three. A negative value disables retries.
+	FeedAttempts int
+
+	// FeedRetryDelay defaults to two seconds. A negative value disables
+	// the delay.
+	FeedRetryDelay time.Duration
 }
 
 // VideoLength returns how long the video with the given ID is.

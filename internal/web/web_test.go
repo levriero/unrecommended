@@ -18,7 +18,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
 	"github.com/levriero/unrecommended/internal/youtube"
@@ -65,7 +64,7 @@ func openStore(t *testing.T) *store.Store {
 
 func newServer(t *testing.T, dev bool) *web.Server {
 	t.Helper()
-	uploads := readFile(t, "../feed/testdata/uploads.xml")
+	uploads := readFile(t, "../youtube/testdata/uploads.xml")
 	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("playlist_id") != "UULF"+strings.TrimPrefix(channelID, "UC") {
 			http.NotFound(w, r)
@@ -98,8 +97,7 @@ func newServer(t *testing.T, dev bool) *web.Server {
 
 	return &web.Server{
 		Store:   openStore(t),
-		Feeds:   &feed.Client{Endpoint: feeds.URL, Attempts: 1},
-		YouTube: &youtube.Client{Endpoint: yt.URL},
+		YouTube: &youtube.Client{Endpoint: yt.URL, FeedEndpoint: feeds.URL, FeedAttempts: 1},
 		Dev:     dev,
 	}
 }
@@ -247,7 +245,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(feeds.Close)
-	srv.Feeds = &feed.Client{Endpoint: feeds.URL, Attempts: 1}
+	srv.YouTube.FeedEndpoint = feeds.URL
 
 	resp := addChannel(t, srv, channelURL+"/videos", store.Followed)
 	if resp.status != http.StatusConflict || !strings.Contains(resp.body, channelName) {
@@ -276,7 +274,7 @@ func TestMarkSeenAndUnseen(t *testing.T) {
 		t.Run(string(tier), func(t *testing.T) {
 			srv := newServer(t, false)
 
-			f := &feed.Feed{ChannelID: channelID, ChannelName: channelName, Videos: []feed.Video{
+			f := &youtube.Feed{ChannelID: channelID, ChannelName: channelName, Videos: []youtube.Video{
 				{ID: id, Title: "Recent", Published: time.Now().Add(-time.Hour)},
 			}}
 			if _, err := srv.Store.AddChannel(t.Context(), f, tier, 1); err != nil {
@@ -341,12 +339,12 @@ func TestHistoryOmitsBacklog(t *testing.T) {
 func addVideos(t *testing.T, srv *web.Server, tier store.Tier, n int) []string {
 	t.Helper()
 
-	f := &feed.Feed{ChannelID: channelID, ChannelName: channelName}
+	f := &youtube.Feed{ChannelID: channelID, ChannelName: channelName}
 	ids := make([]string, n)
 
 	for i := range ids {
 		ids[i] = fmt.Sprintf("video%06d", i)
-		f.Videos = append(f.Videos, feed.Video{ID: ids[i], Title: ids[i], Published: time.Now().Add(-time.Duration(i) * time.Hour)})
+		f.Videos = append(f.Videos, youtube.Video{ID: ids[i], Title: ids[i], Published: time.Now().Add(-time.Duration(i) * time.Hour)})
 	}
 
 	if _, err := srv.Store.AddChannel(t.Context(), f, tier, n); err != nil {
@@ -617,7 +615,7 @@ func TestChannelsPage(t *testing.T) {
 			{"Older", store.Followed, 1},
 			{"Newest", store.Subscribed, 2},
 		} {
-			f := &feed.Feed{ChannelID: c.name, ChannelName: c.name, Videos: []feed.Video{
+			f := &youtube.Feed{ChannelID: c.name, ChannelName: c.name, Videos: []youtube.Video{
 				{ID: fmt.Sprint(i, "a")}, {ID: fmt.Sprint(i, "b")},
 			}}
 			if _, err := srv.Store.AddChannel(t.Context(), f, c.tier, c.unseen); err != nil {

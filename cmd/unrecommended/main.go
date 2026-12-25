@@ -22,7 +22,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/refresh"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
@@ -95,7 +94,6 @@ func run(dev bool) error {
 		}
 	}()
 
-	feeds := &feed.Client{}
 	yt := &youtube.Client{}
 
 	var allowedHosts []string
@@ -114,12 +112,11 @@ func run(dev bool) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
-	wg.Go(func() { (&refresh.Refresher{Store: st, Feeds: feeds, YouTube: yt}).Run(ctx) })
+	wg.Go(func() { (&refresh.Refresher{Store: st, YouTube: yt}).Run(ctx) })
 
 	srv := &http.Server{
 		Handler: (&web.Server{
 			Store:        st,
-			Feeds:        feeds,
 			YouTube:      yt,
 			AllowedHosts: allowedHosts,
 			Dev:          dev,

@@ -15,8 +15,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -42,12 +42,12 @@ func openStore(t *testing.T) *store.Store {
 	return s
 }
 
-func newFeed(channelID, name string, videos ...feed.Video) *feed.Feed {
-	return &feed.Feed{ChannelID: channelID, ChannelName: name, Videos: videos}
+func newFeed(channelID, name string, videos ...youtube.Video) *youtube.Feed {
+	return &youtube.Feed{ChannelID: channelID, ChannelName: name, Videos: videos}
 }
 
-func video(id string, age time.Duration) feed.Video {
-	return feed.Video{ID: id, Title: "Title " + id, Published: time.Now().Add(-age)}
+func video(id string, age time.Duration) youtube.Video {
+	return youtube.Video{ID: id, Title: "Title " + id, Published: time.Now().Add(-age)}
 }
 
 func ids(videos []store.Video) []string {
@@ -59,7 +59,7 @@ func ids(videos []store.Video) []string {
 	return out
 }
 
-func addChannel(t *testing.T, s *store.Store, f *feed.Feed, tier store.Tier) {
+func addChannel(t *testing.T, s *store.Store, f *youtube.Feed, tier store.Tier) {
 	t.Helper()
 
 	if _, err := s.AddChannel(t.Context(), f, tier, 0); err != nil {
@@ -67,7 +67,7 @@ func addChannel(t *testing.T, s *store.Store, f *feed.Feed, tier store.Tier) {
 	}
 }
 
-func recordFetch(t *testing.T, s *store.Store, f *feed.Feed) {
+func recordFetch(t *testing.T, s *store.Store, f *youtube.Feed) {
 	t.Helper()
 
 	if err := s.RecordFetch(t.Context(), f); err != nil {

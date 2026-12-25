@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/levriero/unrecommended/internal/details"
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/youtube"
 )
@@ -58,11 +57,10 @@ const (
 	unseenOnAdd = 3
 )
 
-// A Server handles the app's HTTP requests. Store, Feeds and YouTube must
-// be set before Handler is called.
+// A Server handles the app's HTTP requests. Store and YouTube must be
+// set before Handler is called.
 type Server struct {
 	Store   *store.Store
-	Feeds   *feed.Client
 	YouTube *youtube.Client
 
 	// Logger records request errors and failures to fetch channel
@@ -333,7 +331,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f, err := s.Feeds.Fetch(r.Context(), id)
+	f, err := s.YouTube.Feed(r.Context(), id)
 	if err != nil {
 		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't read the channel's feed: %v", err))
 		return

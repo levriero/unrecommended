@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/levriero/unrecommended/internal/details"
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/youtube"
 )
@@ -19,11 +18,10 @@ const (
 	cleanupInterval = 48 * time.Hour
 )
 
-// A Refresher fetches channel feeds and cleans up the store. Store, Feeds and
-// YouTube must be set before Run is called.
+// A Refresher fetches channel feeds and cleans up the store. Store and YouTube
+// must be set before Run is called.
 type Refresher struct {
 	Store   *store.Store
-	Feeds   *feed.Client
 	YouTube *youtube.Client
 
 	// Logger records errors and refresh and cleanup summaries. It
@@ -77,7 +75,7 @@ func (r *Refresher) refresh(ctx context.Context) {
 	failed := 0
 
 	for _, c := range channels {
-		f, err := r.Feeds.Fetch(ctx, c.ID)
+		f, err := r.YouTube.Feed(ctx, c.ID)
 		if ctx.Err() != nil {
 			return
 		}
