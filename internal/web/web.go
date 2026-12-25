@@ -2,7 +2,7 @@
 // Watch page for each video that also lists its channel's latest videos, a
 // History page of the videos marked seen, a Channels page for adding, moving
 // and removing channels, and a page for each channel that shows its stored
-// videos.
+// videos and can move or remove it.
 //
 // Every page works without JavaScript, but opening a Watch page marks its video
 // seen only with JavaScript on.
@@ -279,11 +279,14 @@ func (s *Server) channel(w http.ResponseWriter, r *http.Request) {
 }
 
 type channelsPage struct {
-	Channels []store.Channel
-	Added    *store.Channel
-	Error    string
-	URL      string
-	Tier     store.Tier
+	Subscribed, Followed []store.Channel
+	Checked              time.Time
+	Failing              int
+
+	Added *store.Channel
+	Error string
+	URL   string
+	Tier  store.Tier
 }
 
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
@@ -368,7 +371,7 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 
 	s.update(w, r, func(ctx context.Context, id string) error {
 		return s.Store.SetTier(ctx, id, tier)
-	}, "/channels")
+	}, cmp.Or(r.Referer(), "/channels"))
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
@@ -376,16 +379,28 @@ func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage, added string) {
-	var err error
-
-	page.Channels, err = s.Store.Channels(r.Context())
+	channels, err := s.Store.Channels(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	if i := slices.IndexFunc(page.Channels, func(c store.Channel) bool { return c.ID == added }); i >= 0 {
-		page.Added = &page.Channels[i]
+	for _, c := range channels {
+		if c.Tier == store.Subscribed {
+			page.Subscribed = append(page.Subscribed, c)
+		} else {
+			page.Followed = append(page.Followed, c)
+		}
+
+		if c.LastError != "" {
+			page.Failing++
+		} else if page.Checked.IsZero() || c.LastSuccess.Before(page.Checked) {
+			page.Checked = c.LastSuccess
+		}
+
+		if c.ID == added {
+			page.Added = &c
+		}
 	}
 
 	s.render(w, r, status, "channels.html", view{Title: "Channels", Path: "/channels", Content: page})

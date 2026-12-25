@@ -45,10 +45,21 @@ a {
 	}
 }
 
-h2 {
+h2,
+h3 {
 	font-size: 1.25rem;
 	font-weight: 600;
 	margin: 1.5rem 0 .75rem;
+}
+
+h3 {
+	font-size: 1rem;
+
+	small {
+		color: var(--muted);
+		font-size: inherit;
+		font-weight: 400;
+	}
 }
 
 :focus-visible {
@@ -64,10 +75,25 @@ h2 {
 	background: var(--surface);
 }
 
-.who {
+.who,
+.heading,
+.actions {
 	display: flex;
 	align-items: center;
 	gap: .75rem;
+}
+
+.heading {
+	justify-content: space-between;
+	margin: 1.5rem 0 .75rem;
+
+	h2 {
+		margin: 0;
+	}
+}
+
+.actions {
+	margin-bottom: 1.5rem;
 }
 
 nav {
@@ -116,7 +142,8 @@ nav {
 }
 
 button,
-.pages a {
+.pages a,
+.options a {
 	display: inline-flex;
 	align-items: center;
 	gap: .4rem;
@@ -146,6 +173,20 @@ button,
 
 	&.danger:hover {
 		color: var(--danger);
+	}
+}
+
+.card button,
+.more {
+	justify-content: center;
+	width: 2.25rem;
+	padding: 0;
+	color: var(--muted);
+	background: none;
+
+	&:hover {
+		color: var(--text);
+		background: var(--surface);
 	}
 }
 
@@ -306,21 +347,23 @@ button svg {
 	}
 
 	button {
-		justify-content: center;
-		width: 2.25rem;
 		margin: -.4rem -.4rem 0 .25rem;
-		padding: 0;
-		color: var(--muted);
-		background: none;
-
-		&:hover {
-			color: var(--text);
-			background: var(--surface);
-		}
 
 		span {
 			display: none;
 		}
+	}
+}
+
+[popover] {
+	border: 0;
+	border-radius: 12px;
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: 0 4px 32px rgb(0 0 0 / .65);
+
+	&:not(:popover-open) {
+		display: none;
 	}
 }
 
@@ -330,6 +373,16 @@ button svg {
 	align-items: center;
 	gap: .75rem 1.25rem;
 
+	&[popover] {
+		width: min(28rem, 100% - 2rem);
+		padding: 1.25rem;
+	}
+
+	.error {
+		flex-basis: 100%;
+		margin: 0;
+	}
+
 	.url {
 		flex: 1 1 20rem;
 		max-width: 40rem;
@@ -337,8 +390,8 @@ button svg {
 		font-size: 1rem;
 		padding: .45rem .7rem;
 		color: var(--text);
-		background: var(--surface);
-		border: 1px solid var(--border);
+		background: var(--bg);
+		border: 1px solid var(--muted);
 		border-radius: 6px;
 	}
 
@@ -354,66 +407,73 @@ button svg {
 	}
 }
 
-.channels {
-	width: 100%;
-	border-collapse: collapse;
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(10rem, 40%), 1fr));
+	gap: .75rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
 
-	th,
-	td {
-		text-align: left;
-		padding: .6rem 1rem .6rem 0;
-		border-bottom: 1px solid var(--border);
+	li {
+		position: relative;
 	}
 
-	th {
+	.open {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		height: 100%;
+		padding: 1.5rem .75rem 1rem;
+		border-radius: 12px;
+		background: #1a1a1a;
 		color: var(--muted);
+		text-align: center;
+
+		&:hover {
+			background: var(--highlight);
+			text-decoration: none;
+		}
+	}
+
+	.picture {
+		width: 5.5rem;
+		height: 5.5rem;
+	}
+
+	.name {
+		margin-top: .75rem;
+		color: var(--text);
+		font-size: 1rem;
 		font-weight: 500;
 	}
 
-	tr {
-		scroll-margin-block: 30vh;
-	}
+	.more {
+		position: absolute;
+		top: .25rem;
+		right: .25rem;
 
-	.added {
-		background: var(--highlight);
-
-		td:first-child {
-			box-shadow: inset 3px 0 var(--accent);
-			padding-left: .75rem;
-		}
-
-		td:last-child {
-			padding-right: .5rem;
+		path {
+			stroke-width: 3;
 		}
 	}
+}
 
-	.youtube {
-		margin-left: .5rem;
-		font-size: .8125rem;
-		font-weight: normal;
-		color: var(--muted);
-
-		&:hover {
-			color: var(--text);
-		}
-	}
-
-	.tier {
-		color: var(--muted);
-	}
-
-	.failing {
-		display: block;
-	}
+.options {
+	position-area: bottom span-left;
+	position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+	padding: .5rem 0;
 
 	.actions {
-		text-align: right;
-		white-space: nowrap;
-		padding-right: 0;
+		flex-direction: column;
+		gap: 0;
+		margin: 0;
+	}
 
-		form {
-			display: inline;
-		}
+	:is(a, button) {
+		width: 100%;
+		border-radius: 0;
+		font-weight: 400;
 	}
 }
 
@@ -442,50 +502,6 @@ button svg {
 
 		img {
 			border-radius: 0;
-		}
-	}
-
-	.channels {
-		thead {
-			display: none;
-		}
-
-		tr {
-			display: block;
-			padding: .75rem 0;
-			border-bottom: 1px solid var(--border);
-		}
-
-		td {
-			display: inline;
-			padding: 0;
-			border: 0;
-		}
-
-		.name {
-			display: block;
-			font-weight: 600;
-		}
-
-		.refreshed::before {
-			content: " · ";
-			color: var(--muted);
-		}
-
-		.actions {
-			display: block;
-			text-align: left;
-			margin-top: .5rem;
-		}
-
-		.added {
-			box-shadow: inset 3px 0 var(--accent);
-			padding-inline: .75rem;
-
-			td:first-child {
-				box-shadow: none;
-				padding-left: 0;
-			}
 		}
 	}
 }
@@ -578,11 +594,13 @@ button svg {
 	}
 
 	button,
-	.pages a {
+	.pages a,
+	.options a {
 		height: 2.75rem;
 	}
 
-	.card button {
+	.card button,
+	.more {
 		width: 2.75rem;
 	}
 }
