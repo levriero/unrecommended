@@ -792,6 +792,12 @@ func TestSetTier(t *testing.T) {
 	if err := s.SetTier(t.Context(), chanA, "favourite"); err == nil {
 		t.Error("SetTier() with an invalid tier succeeded, want error")
 	}
+
+	removeChannel(t, s, chanA)
+
+	if err := s.SetTier(t.Context(), chanA, store.Subscribed); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("SetTier() of a removed channel error = %v, want ErrNotFound", err)
+	}
 }
 
 func TestRemoveAndRestoreChannel(t *testing.T) {
@@ -870,6 +876,9 @@ func TestCleanupDeletesRemovedChannels(t *testing.T) {
 		addChannel(t, s, newFeed(chanA, "A", video("a1", day)), store.Subscribed)
 		removeChannel(t, s, chanA)
 
+		time.Sleep(day)
+		removeChannel(t, s, chanA)
+
 		cleanup := func() {
 			t.Helper()
 
@@ -878,7 +887,7 @@ func TestCleanupDeletesRemovedChannels(t *testing.T) {
 			}
 		}
 
-		time.Sleep(2 * day)
+		time.Sleep(day)
 		cleanup()
 
 		if _, err := s.RemovedChannel(t.Context(), chanA); err != nil {
