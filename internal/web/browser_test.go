@@ -355,6 +355,12 @@ func TestBrowserMarkSeenWithoutJavaScript(t *testing.T) {
 		checkSeen(t, srv, newestVideo, false)
 	}
 
+	b.open("/watch/" + newVideos[1])
+	b.followTo(seenButton(newestVideo), "/watch/"+newVideos[1])
+	checkSeen(t, srv, newestVideo, true)
+	checkSeen(t, srv, newVideos[1], false)
+	b.followTo(unseenButton(newestVideo), "/watch/"+newVideos[1])
+
 	b.open("/")
 	b.followTo(seenButton(newestVideo), "/")
 
@@ -522,6 +528,39 @@ func TestBrowserOpenVideo(t *testing.T) {
 	b.run(chromedp.WaitNotPresent(chromedp.CSS(videoLink(newestVideo))))
 }
 
+func TestBrowserWatchLatestVideos(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.open("/watch/" + newestVideo)
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(newestVideo))))
+	b.click(seenButton(newVideos[1]))
+	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(newVideos[1]))))
+	checkSeen(t, srv, newVideos[1], true)
+	checkSeen(t, srv, newestVideo, true)
+
+	for _, tt := range []struct {
+		width          int64
+		where, inPlace string
+	}{
+		{1280, "beside", "list.left >= player.right && list.top < player.bottom"},
+		{390, "below", "list.top >= player.bottom"},
+	} {
+		b.resize(tt.width, 844)
+		b.screenshot(fmt.Sprint(tt.width))
+
+		if !eval[bool](b, fmt.Sprintf(`(() => {
+			const [player, list] = ["iframe", "aside"].map(sel => document.querySelector(sel).getBoundingClientRect());
+			return %s;
+		})()`, tt.inPlace)) {
+			t.Errorf("at %d pixels wide, the latest videos aren't %s the player", tt.width, tt.where)
+		}
+	}
+
+	b.followTo(`.meta a[href="/channels/`+channelID+`"]`, "/channels/"+channelID)
+}
+
 func TestBrowserReloadKeepsVideoUnseen(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
@@ -665,6 +704,25 @@ func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
 
 	if b.has(`[role="status"]`) {
 		t.Errorf("Channels page with an unknown added channel shows a status message: %q", b.text(`[role="status"]`))
+	}
+}
+
+func TestBrowserChannelsTableKeepsWordsWhole(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+
+	fetchErr := errors.New(`feed: Get "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF_BzFbxG2za3bp5NRRRXJSw": connection refused`)
+	if err := srv.Store.RecordFetchError(t.Context(), channelID, fetchErr); err != nil {
+		t.Fatal(err)
+	}
+
+	b := newBrowser(t, srv)
+	b.resize(768, 900)
+	b.open("/channels")
+	b.screenshot("error")
+
+	if got := eval[int](b, `(r => (r.selectNodeContents(document.querySelector("td.tier")), r.getClientRects().length))(document.createRange())`); got != 1 {
+		t.Errorf("the tier in the Channels table is split over %d lines", got)
 	}
 }
 
@@ -837,6 +895,16 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 func TestBrowserPhoneWidths(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
+
+	const longID = "UClong"
+
+	longName := strings.Repeat("Longname", 8)
+
+	f := &feed.Feed{ChannelID: longID, ChannelName: longName, Videos: []feed.Video{{ID: longID, Title: longName}}}
+	if _, err := srv.Store.AddChannel(t.Context(), f, store.Subscribed, 1); err != nil {
+		t.Fatal(err)
+	}
+
 	b := newBrowser(t, srv)
 
 	for _, size := range []struct{ width, height int64 }{{320, 700}, {390, 844}, {844, 390}} {
@@ -848,7 +916,9 @@ func TestBrowserPhoneWidths(t *testing.T) {
 			{"/history", "history"},
 			{"/channels", "channels"},
 			{"/watch/" + newestVideo, "watch"},
+			{"/watch/" + longID, "watch-long-name"},
 			{"/channels/" + channelID, "channel"},
+			{"/channels/" + longID, "channel-long-name"},
 		} {
 			b.open(tt.path)
 			b.screenshot(fmt.Sprintf("%d-%s", size.width, tt.name))

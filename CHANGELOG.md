@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.7.0
+
+- The Watch page lists up to seven of the channel's latest videos, beside a smaller player on wide windows and below the player on others. The channel's name links to its page.
+- Channel names and titles that are one long word no longer make a page scroll sideways on a phone.
+
 ## v0.6.0
 
 - The app has a new look, with its own font, Roboto. The menu stays at the top while you scroll, and lists have one to four columns depending on the width of the window.

@@ -1,7 +1,8 @@
 // Package web serves the app's pages: a list of unseen videos for each tier, a
-// Watch page for each video, a History page of the videos marked seen, a
-// Channels page for adding, moving and removing channels, and a page for each
-// channel that shows its stored videos.
+// Watch page for each video that also lists its channel's latest videos, a
+// History page of the videos marked seen, a Channels page for adding, moving
+// and removing channels, and a page for each channel that shows its stored
+// videos.
 //
 // Every page works without JavaScript, but opening a Watch page marks its video
 // seen only with JavaScript on.
@@ -58,6 +59,7 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 
 const (
 	pageSize    = 24
+	latestSize  = 7
 	unseenOnAdd = 3
 )
 
@@ -222,7 +224,19 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.render(w, r, http.StatusOK, "watch.html", view{Title: v.Title, Content: v})
+	p, err := s.Store.ChannelVideos(r.Context(), v.ChannelID, "", latestSize+1)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+
+	latest := slices.DeleteFunc(p.Videos, func(l store.Video) bool { return l.ID == v.ID })
+
+	s.render(w, r, http.StatusOK, "watch.html", view{Title: v.Title, Content: struct {
+		store.Video
+
+		Latest []store.Video
+	}{v, latest[:min(len(latest), latestSize)]}})
 }
 
 func (s *Server) markSeen(w http.ResponseWriter, r *http.Request) {
