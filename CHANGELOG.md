@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.0
+
+- The Channels page shows channels as tiles, grouped into Subscribed and Followed. Each tile shows how many videos are unseen and whether the channel has stopped updating.
+- Moving and removing a channel are in the menu on its tile, and on the channel's own page.
+- The top of the Channels page shows when channels were last checked and how many aren't updating. The error itself is on the channel's page.
+
 ## v0.7.0
 
 - The Watch page lists up to seven of the channel's latest videos, and the channel's name links to its page.
