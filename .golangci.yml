@@ -34,69 +34,89 @@ linters:
           - gosec
   settings:
     depguard:
+      # Each package may import only what its rule allows. The other rule covers
+      # packages without one.
       rules:
         feed:
+          list-mode: strict
           files: ["**/internal/feed/*.go"]
-          deny:
-            - pkg: github.com/levriero/unrecommended/internal/youtube
-              desc: feed imports no other internal package
-            - pkg: github.com/levriero/unrecommended/internal/store
-              desc: feed imports no other internal package
-            - pkg: github.com/levriero/unrecommended/internal/details
-              desc: feed imports no other internal package
-            - pkg: github.com/levriero/unrecommended/internal/refresh
-              desc: feed imports no other internal package
-            - pkg: github.com/levriero/unrecommended/internal/web
-              desc: feed imports no other internal package
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/feed$
         youtube:
+          list-mode: strict
           files: ["**/internal/youtube/*.go"]
-          deny:
-            - pkg: github.com/levriero/unrecommended/internal/store
-              desc: youtube imports only feed
-            - pkg: github.com/levriero/unrecommended/internal/details
-              desc: youtube imports only feed
-            - pkg: github.com/levriero/unrecommended/internal/refresh
-              desc: youtube imports only feed
-            - pkg: github.com/levriero/unrecommended/internal/web
-              desc: youtube imports only feed
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/youtube$
+            - github.com/levriero/unrecommended/internal/feed$
         store:
+          list-mode: strict
           files: ["**/internal/store/*.go"]
-          deny:
-            - pkg: github.com/levriero/unrecommended/internal/youtube
-              desc: store imports only feed
-            - pkg: github.com/levriero/unrecommended/internal/details
-              desc: store imports only feed
-            - pkg: github.com/levriero/unrecommended/internal/refresh
-              desc: store imports only feed
-            - pkg: github.com/levriero/unrecommended/internal/web
-              desc: store imports only feed
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/store$
+            - github.com/levriero/unrecommended/internal/feed$
+            - modernc.org/sqlite$
         details:
+          list-mode: strict
           files: ["**/internal/details/*.go"]
-          deny:
-            - pkg: github.com/levriero/unrecommended/internal/refresh
-              desc: details imports only feed, store and youtube
-            - pkg: github.com/levriero/unrecommended/internal/web
-              desc: details imports only feed, store and youtube
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/feed$
+            - github.com/levriero/unrecommended/internal/store$
+            - github.com/levriero/unrecommended/internal/youtube$
         refresh:
+          list-mode: strict
           files: ["**/internal/refresh/*.go"]
-          deny:
-            - pkg: github.com/levriero/unrecommended/internal/web
-              desc: refresh doesn't import web
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/refresh$
+            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/feed$
+            - github.com/levriero/unrecommended/internal/store$
+            - github.com/levriero/unrecommended/internal/youtube$
         web:
-          files: ["**/internal/web/*.go"]
-          deny:
-            - pkg: github.com/levriero/unrecommended/internal/refresh
-              desc: only cmd/unrecommended runs the refresher
-        sqlite:
-          files: ["**", "!**/internal/store/*.go"]
-          deny:
-            - pkg: modernc.org/sqlite
-              desc: only internal/store uses sqlite
-        chromedp:
-          files: ["$all", "!$test"]
-          deny:
-            - pkg: github.com/chromedp
-              desc: chromedp is for browser tests
+          list-mode: strict
+          files: ["**/internal/web/*.go", "!$test"]
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/web$
+            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/feed$
+            - github.com/levriero/unrecommended/internal/store$
+            - github.com/levriero/unrecommended/internal/youtube$
+        web-tests:
+          list-mode: strict
+          files: ["**/internal/web/*_test.go"]
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/web$
+            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/feed$
+            - github.com/levriero/unrecommended/internal/store$
+            - github.com/levriero/unrecommended/internal/youtube$
+            - github.com/chromedp
+        cmd:
+          list-mode: strict
+          files: ["**/cmd/**/*.go"]
+          allow:
+            - $gostd
+            - github.com/levriero/unrecommended/internal/
+        other:
+          list-mode: strict
+          files:
+            - $all
+            - "!**/cmd/**/*.go"
+            - "!**/internal/feed/*.go"
+            - "!**/internal/youtube/*.go"
+            - "!**/internal/store/*.go"
+            - "!**/internal/details/*.go"
+            - "!**/internal/refresh/*.go"
+            - "!**/internal/web/*.go"
+          allow:
+            - $gostd
     errcheck:
       exclude-functions:
         - (io.Closer).Close
