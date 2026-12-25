@@ -1,8 +1,7 @@
 // Package feed fetches and parses the Atom feed of a YouTube channel's
-// long-form uploads playlist, and the channel's page for the details the feed
-// leaves out.
+// long-form uploads playlist.
 //
-// YouTube documents neither of them.
+// YouTube doesn't document these feeds.
 package feed
 
 import (
@@ -108,17 +107,13 @@ func Parse(r io.Reader) (*Feed, error) {
 
 // A Client fetches channel feeds. The zero value is ready to use.
 type Client struct {
-	// HTTPClient sends the requests. If it is nil, the client uses one with
+	// HTTPClient sends the requests. If it is nil, Fetch uses a client with
 	// a 30-second timeout.
 	HTTPClient *http.Client
 
 	// Endpoint is the URL Fetch requests feeds from. If it is empty, Fetch
 	// uses DefaultEndpoint.
 	Endpoint string
-
-	// ChannelEndpoint is the address that FetchDetails adds a channel ID and
-	// "/videos" to. If it is empty, FetchDetails uses DefaultChannelEndpoint.
-	ChannelEndpoint string
 
 	// Attempts is how many times Fetch tries before it gives up. If it is
 	// zero, Fetch tries 3 times; if it is negative, Fetch tries once.
@@ -190,15 +185,6 @@ func (c *Client) fetchOnce(ctx context.Context, feedURL string) (*Feed, error) {
 		return nil, err
 	}
 
-	body, err := c.get(req, maxFeedSize)
-	if err != nil {
-		return nil, err
-	}
-
-	return Parse(bytes.NewReader(body))
-}
-
-func (c *Client) get(req *http.Request, maxSize int64) ([]byte, error) {
 	resp, err := cmp.Or(c.HTTPClient, defaultHTTPClient).Do(req)
 	if err != nil {
 		return nil, err
@@ -206,19 +192,19 @@ func (c *Client) get(req *http.Request, maxSize int64) ([]byte, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", req.URL, resp.Status)
+		return nil, fmt.Errorf("GET %s: %s", feedURL, resp.Status)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedSize+1))
 	if err != nil {
 		return nil, err
 	}
 
-	if int64(len(body)) > maxSize {
-		return nil, fmt.Errorf("GET %s: response larger than %d bytes", req.URL, maxSize)
+	if len(body) > maxFeedSize {
+		return nil, fmt.Errorf("GET %s: response larger than %d bytes", feedURL, maxFeedSize)
 	}
 
-	return body, nil
+	return Parse(bytes.NewReader(body))
 }
 
 // ValidChannelID reports whether id has the form of a YouTube channel ID: "UC"

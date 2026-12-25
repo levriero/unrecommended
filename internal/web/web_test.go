@@ -1,7 +1,6 @@
 package web_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -16,13 +15,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/channelurl"
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -47,8 +45,38 @@ func readFile(t *testing.T, path string) []byte {
 	return b
 }
 
-func openStore(t *testing.T) *store.Store {
+func newServer(t *testing.T, dev bool) *web.Server {
 	t.Helper()
+	uploads := readFile(t, "../feed/testdata/uploads.xml")
+	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("playlist_id") != "UULF"+strings.TrimPrefix(channelID, "UC") {
+			http.NotFound(w, r)
+			return
+		}
+
+		w.Write(uploads)
+	}))
+	t.Cleanup(feeds.Close)
+
+	resolved, notFound := readFile(t, "testdata/resolve.json"), readFile(t, "testdata/notfound.json")
+	player, browse := readFile(t, "../youtube/testdata/player.json"), readFile(t, "../youtube/testdata/browse.json")
+	api := http.NewServeMux()
+	api.HandleFunc("POST /player", func(w http.ResponseWriter, _ *http.Request) { w.Write(player) })
+	api.HandleFunc("POST /browse", func(w http.ResponseWriter, _ *http.Request) { w.Write(browse) })
+	api.HandleFunc("POST /navigation/resolve_url", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"https://www.youtube.com/@justforfunc"`) {
+			w.WriteHeader(http.StatusNotFound)
+			w.Write(notFound)
+
+			return
+		}
+
+		w.Write(resolved)
+	})
+
+	yt := httptest.NewServer(api)
+	t.Cleanup(yt.Close)
 
 	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -61,81 +89,12 @@ func openStore(t *testing.T) *store.Store {
 		}
 	})
 
-	return s
-}
-
-func newServer(t *testing.T, dev bool) *web.Server {
-	t.Helper()
-	uploads, page := readFile(t, "../feed/testdata/uploads.xml"), readFile(t, "../feed/testdata/videos.html")
-	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/channel/"+channelID+"/videos" {
-			w.Write(page)
-			return
-		}
-
-		if r.URL.Query().Get("playlist_id") != "UULF"+strings.TrimPrefix(channelID, "UC") {
-			http.NotFound(w, r)
-			return
-		}
-
-		w.Write(uploads)
-	}))
-	t.Cleanup(feeds.Close)
-
-	resolved, notFound := readFile(t, "testdata/resolve.json"), readFile(t, "testdata/notfound.json")
-	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), `"https://www.youtube.com/@justforfunc"`) {
-			w.WriteHeader(http.StatusNotFound)
-			w.Write(notFound)
-
-			return
-		}
-
-		w.Write(resolved)
-	}))
-	t.Cleanup(resolver.Close)
-
 	return &web.Server{
-		Store:    openStore(t),
-		Feeds:    &feed.Client{Endpoint: feeds.URL, Attempts: 1, ChannelEndpoint: feeds.URL + "/channel/"},
-		Resolver: &channelurl.Resolver{Endpoint: resolver.URL},
-		Dev:      dev,
+		Store:   s,
+		Feeds:   &feed.Client{Endpoint: feeds.URL, Attempts: 1},
+		YouTube: &youtube.Client{Endpoint: yt.URL},
+		Dev:     dev,
 	}
-}
-
-func addVideos(t *testing.T, srv *web.Server, id, name string, tier store.Tier, n int) []string {
-	t.Helper()
-
-	f := &feed.Feed{ChannelID: id, ChannelName: name}
-	ids := make([]string, 0, n)
-
-	for i := range n {
-		v := feed.Video{
-			ID:        fmt.Sprintf("%.4s-%06d", strings.TrimPrefix(id, "UC"), i),
-			Title:     fmt.Sprintf("%s video %d", name, i),
-			Published: time.Now().Add(-time.Duration(i+1) * time.Hour),
-		}
-		f.Videos = append(f.Videos, v)
-		ids = append(ids, v.ID)
-	}
-
-	if _, err := srv.Store.AddChannel(t.Context(), f, tier, n); err != nil {
-		t.Fatal(err)
-	}
-
-	return ids
-}
-
-var cardID = regexp.MustCompile(`<li class="card" id="video-([^"]+)"`)
-
-func listed(body string) []string {
-	ids := []string{}
-	for _, m := range cardID.FindAllStringSubmatch(body, -1) {
-		ids = append(ids, m[1])
-	}
-
-	return ids
 }
 
 type response struct {
@@ -185,11 +144,17 @@ func TestAddChannel(t *testing.T) {
 	}
 
 	resp = do(t, srv, http.MethodGet, "/", nil)
-	if got := listed(resp.body); !slices.Equal(got, newVideos) {
-		t.Errorf("GET / lists %q, want the 3 newest videos in the feed when the channel was added, %q", got, newVideos)
+	for _, id := range newVideos {
+		if !strings.Contains(resp.body, "/watch/"+id) {
+			t.Errorf("GET / doesn't list %s, one of the 3 newest videos in the feed when the channel was added", id)
+		}
 	}
 
-	for _, want := range []string{">12:53</span>", `src="https://yt3.googleusercontent.com/`} {
+	if strings.Contains(resp.body, backlogVideo) {
+		t.Errorf("GET / lists %s, which is older than the 3 newest videos in the feed when the channel was added", backlogVideo)
+	}
+
+	for _, want := range []string{">12:53</span>", `src="https://yt3.googleusercontent.com/`, `title="6 May 2020"`} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET / after adding a channel doesn't contain %q\n%s", want, resp.body)
 		}
@@ -198,15 +163,19 @@ func TestAddChannel(t *testing.T) {
 
 func TestAddChannelWithoutDetails(t *testing.T) {
 	srv := newServer(t, false)
-	srv.Feeds.ChannelEndpoint = srv.Feeds.Endpoint + "/missing/"
+	srv.YouTube.Endpoint += "/missing"
 
-	if resp := addChannel(t, srv, channelURL, store.Subscribed); resp.status != http.StatusSeeOther {
-		t.Fatalf("POST /channels = %d, want 303 although the channel's page is missing\n%s", resp.status, resp.body)
+	if resp := addChannel(t, srv, "https://www.youtube.com/channel/"+channelID, store.Subscribed); resp.status != http.StatusSeeOther {
+		t.Fatalf("POST /channels = %d, want 303 although YouTube gives no details\n%s", resp.status, resp.body)
 	}
 
 	resp := do(t, srv, http.MethodGet, "/", nil)
-	if got := listed(resp.body); !slices.Equal(got, newVideos) || strings.Contains(resp.body, `class="length"`) {
-		t.Errorf("GET / lists %q, want %q without lengths\n%s", got, newVideos, resp.body)
+	if !strings.Contains(resp.body, "/watch/"+newestVideo) {
+		t.Errorf("GET / doesn't list %s\n%s", newestVideo, resp.body)
+	}
+
+	if strings.Contains(resp.body, `class="length"`) || strings.Contains(resp.body, `class="picture"`) {
+		t.Errorf("GET / shows a length or picture that YouTube didn't give\n%s", resp.body)
 	}
 }
 
@@ -267,7 +236,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(feeds.Close)
-	srv.Feeds = &feed.Client{Endpoint: feeds.URL, Attempts: 1, ChannelEndpoint: feeds.URL}
+	srv.Feeds = &feed.Client{Endpoint: feeds.URL, Attempts: 1}
 
 	resp := addChannel(t, srv, channelURL+"/videos", store.Followed)
 	if resp.status != http.StatusConflict || !strings.Contains(resp.body, channelName) {
@@ -284,237 +253,148 @@ func TestWatch(t *testing.T) {
 		t.Errorf("GET /watch = %d, want 200 with an embed of %q\n%s", resp.status, want, resp.body)
 	}
 
-	if got := listed(resp.body); len(got) != 7 || slices.Contains(got, newestVideo) || got[0] != newVideos[1] {
-		t.Errorf("GET /watch lists %q, want the channel's 7 latest other videos", got)
-	}
-
-	latest := listed(do(t, srv, http.MethodGet, "/channels/"+channelID, nil).body)[:7]
-	if got := listed(do(t, srv, http.MethodGet, "/watch/-XSlev-d7UY", nil).body); !slices.Equal(got, latest) {
-		t.Errorf("GET /watch of an old video lists %q, want the channel's 7 latest, %q", got, latest)
-	}
-
-	if resp := do(t, srv, http.MethodGet, "/", nil); !slices.Contains(listed(resp.body), newestVideo) {
-		t.Errorf("GET / doesn't list %s after a GET of its Watch page", newestVideo)
+	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
+		t.Errorf("GET / doesn't list %s after its Watch page was loaded", newestVideo)
 	}
 }
 
 func TestMarkSeenAndUnseen(t *testing.T) {
-	for _, tt := range []struct {
-		tier store.Tier
-		list string
-	}{
-		{store.Subscribed, "/"},
-		{store.Followed, "/followed"},
-	} {
-		t.Run(string(tt.tier), func(t *testing.T) {
+	const id = "recent00001"
+
+	for tier, list := range map[store.Tier]string{store.Subscribed: "/", store.Followed: "/followed"} {
+		t.Run(string(tier), func(t *testing.T) {
 			srv := newServer(t, false)
-			addChannel(t, srv, channelURL, tt.tier)
 
-			check := func(when string, unseen, seen []string) {
-				t.Helper()
+			f := &feed.Feed{ChannelID: channelID, ChannelName: channelName, Videos: []feed.Video{
+				{ID: id, Title: "Recent", Published: time.Now().Add(-time.Hour)},
+			}}
+			if _, err := srv.Store.AddChannel(t.Context(), f, tier, 1); err != nil {
+				t.Fatal(err)
+			}
 
-				if got := listed(do(t, srv, http.MethodGet, tt.list, nil).body); !slices.Equal(got, unseen) {
-					t.Errorf("%s, GET %s lists %q, want %q", when, tt.list, got, unseen)
+			for _, tt := range []struct{ action, listed, omitted string }{
+				{"seen", "/history", list},
+				{"unseen", list, "/history"},
+			} {
+				resp := do(t, srv, http.MethodPost, "/videos/"+id+"/"+tt.action, url.Values{})
+				if resp.status != http.StatusSeeOther || resp.location != "/" {
+					t.Fatalf("POST %s without a Referer = %d to %q, want 303 to /", tt.action, resp.status, resp.location)
 				}
 
-				if got := listed(do(t, srv, http.MethodGet, "/history", nil).body); !slices.Equal(got, seen) {
-					t.Errorf("%s, GET /history lists %q, want %q", when, got, seen)
+				if resp := do(t, srv, http.MethodGet, tt.listed, nil); !strings.Contains(resp.body, id) {
+					t.Errorf("GET %s doesn't list the video after it was marked %s\n%s", tt.listed, tt.action, resp.body)
 				}
-			}
-			check("at first", newVideos, []string{})
 
-			resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/seen", url.Values{"return": {tt.list}})
-			if resp.status != http.StatusSeeOther || resp.location != tt.list {
-				t.Fatalf("POST seen = %d to %q, want 303 to %s", resp.status, resp.location, tt.list)
-			}
-
-			check("after marking a video seen", newVideos[1:], []string{newestVideo})
-
-			resp = do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/unseen", url.Values{"return": {"/history"}})
-			if resp.status != http.StatusSeeOther || resp.location != "/history" {
-				t.Fatalf("POST unseen = %d to %q, want 303 to /history", resp.status, resp.location)
-			}
-
-			check("after marking it unseen", newVideos, []string{})
-		})
-	}
-}
-
-func TestMarkSeenFromScript(t *testing.T) {
-	for _, tt := range []struct {
-		site string
-		want int
-	}{
-		{"same-origin", http.StatusOK},
-		{"cross-site", http.StatusForbidden},
-	} {
-		t.Run(tt.site, func(t *testing.T) {
-			srv := newServer(t, false)
-			addChannel(t, srv, channelURL, store.Subscribed)
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/seen", nil)
-			req.Header.Set("Accept", "application/json")
-			req.Header.Set("Sec-Fetch-Site", tt.site)
-
-			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, req)
-
-			if rec.Code != tt.want {
-				t.Fatalf("POST seen = %d, want %d", rec.Code, tt.want)
-			}
-
-			if rec.Code == http.StatusOK {
-				var got map[string]int
-				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || !maps.Equal(got, map[string]int{"subscribed": 2, "followed": 0}) {
-					t.Errorf("POST seen replied %s (%v), want 2 subscribed and 0 followed", rec.Body, err)
+				if resp := do(t, srv, http.MethodGet, tt.omitted, nil); strings.Contains(resp.body, id) {
+					t.Errorf("GET %s lists the video after it was marked %s", tt.omitted, tt.action)
 				}
-			}
-
-			v, err := srv.Store.Video(t.Context(), newestVideo)
-			if err != nil || v.Seen() != (tt.want == http.StatusOK) {
-				t.Errorf("after the POST, Video() is seen: %t, err = %v", v.Seen(), err)
 			}
 		})
 	}
 }
 
-func TestReturnsOnlyToThisSite(t *testing.T) {
+func TestMarkSeenRejectsOtherSites(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
-	for _, tt := range []struct{ target, want string }{
-		{"/followed?p=2&since=1#video-x", "/followed?p=2&since=1#video-x"},
-		{"", "/"},
-		{"history", "/"},
-		{"https://evil.example/", "/"},
-		{"//evil.example/", "/"},
-		{"///evil.example/", "/"},
-		{"/\t/evil.example/", "/"},
-		{`/\evil.example/`, "/%5Cevil.example/"},
-		{"javascript:alert(1)", "/"},
-	} {
-		resp := do(t, srv, http.MethodPost, "/videos/"+newestVideo+"/seen", url.Values{"return": {tt.target}})
-		if resp.status != http.StatusSeeOther || resp.location != tt.want {
-			t.Errorf("POST seen with return %q = %d to %q, want 303 to %q", tt.target, resp.status, resp.location, tt.want)
-		}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/seen", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Referer", "https://evil.example/")
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("POST seen from another site = %d to %q, want 403", rec.Code, rec.Header().Get("Location"))
+	}
+
+	if v, err := srv.Store.Video(t.Context(), newestVideo); err != nil || v.Seen() {
+		t.Errorf("after a POST from another site, the video is seen: %t, err = %v", v.Seen(), err)
 	}
 }
 
-func TestHistoryPages(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		srv := &web.Server{Store: openStore(t)}
-		ids := addVideos(t, srv, "UCpages0000000000000001", "Pages", store.Followed, 73)
-		unwatched, seen := ids[0], ids[1:]
+func TestHistoryOmitsBacklog(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
 
-		for _, id := range slices.Backward(seen) {
-			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
-				t.Fatal(err)
-			}
+	resp := do(t, srv, http.MethodGet, "/history", nil)
+	if resp.status != http.StatusOK {
+		t.Fatalf("GET /history = %d, want 200\n%s", resp.status, resp.body)
+	}
 
-			time.Sleep(time.Minute)
-		}
+	if strings.Contains(resp.body, backlogVideo) {
+		t.Errorf("GET /history lists %s, which was in the feed when the channel was added", backlogVideo)
+	}
+}
 
-		open := func(path, position string, want []string) string {
-			t.Helper()
+func addVideos(t *testing.T, srv *web.Server, tier store.Tier, n int) []string {
+	t.Helper()
 
-			body := do(t, srv, http.MethodGet, path, nil).body
-			if got := listed(body); !slices.Equal(got, want) {
-				t.Errorf("GET %s lists %q, want %q", path, got, want)
-			}
+	f := &feed.Feed{ChannelID: channelID, ChannelName: channelName}
+	ids := make([]string, n)
 
-			if !strings.Contains(body, position) {
-				t.Errorf("GET %s doesn't say %q", path, position)
-			}
+	for i := range ids {
+		ids[i] = fmt.Sprintf("video%06d", i)
+		f.Videos = append(f.Videos, feed.Video{ID: ids[i], Title: ids[i], Published: time.Now().Add(-time.Duration(i) * time.Hour)})
+	}
 
-			return body
-		}
-		link := func(body, label string) string {
-			t.Helper()
+	if _, err := srv.Store.AddChannel(t.Context(), f, tier, n); err != nil {
+		t.Fatal(err)
+	}
 
-			m := regexp.MustCompile(`href="([^"]+)" aria-label="` + label + `"`).FindStringSubmatch(body)
-			if m == nil {
-				t.Fatalf("History has no link to %s\n%s", label, body)
-			}
-
-			return html.UnescapeString(m[1])
-		}
-		markUnseen := func(ids []string) {
-			t.Helper()
-
-			for _, id := range ids {
-				if err := srv.Store.MarkUnseen(t.Context(), id); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-
-		first := open("/history", "Page 1 of 3", seen[:24])
-		last := open(link(first, "Page 3"), "Page 3 of 3", seen[48:])
-
-		markUnseen(seen[48:53])
-
-		if err := srv.Store.MarkSeen(t.Context(), unwatched); err != nil {
-			t.Fatal(err)
-		}
-
-		open(link(last, "Previous page"), "Page 2 of 3", seen[24:48])
-		open(link(last, "Page 2"), "Page 2 of 3", seen[24:48])
-
-		markUnseen(seen[:5])
-		open(link(first, "Next page"), "Page 2 of 3", seen[24:48])
-		open(link(first, "Page 2"), "Page 2 of 3", seen[24:48])
-	})
+	return ids
 }
 
 func TestPages(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		srv := &web.Server{Store: openStore(t)}
-		ids := addVideos(t, srv, "UCpages0000000000000001", "Pages", store.Followed, 60)
-		next := regexp.MustCompile(`href="([^"]+)" aria-label="Next page"`)
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 50)
 
-		first := do(t, srv, http.MethodGet, "/followed", nil).body
-		if got := listed(first); !slices.Equal(got, ids[:24]) {
-			t.Errorf("GET /followed lists %q, want the newest 24", got)
+	for _, id := range slices.Backward(ids[25:]) {
+		if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
+			t.Fatal(err)
 		}
 
-		time.Sleep(time.Minute)
+		time.Sleep(2 * time.Millisecond)
+	}
 
-		for _, id := range ids[:5] {
-			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
-				t.Fatal(err)
+	card := regexp.MustCompile(`class="open" href="/watch/([^"]+)"`)
+	next := regexp.MustCompile(`href="([^"]+)">Next page<`)
+
+	for path, want := range map[string][]string{
+		"/followed":              ids[:25],
+		"/history":               ids[25:],
+		"/channels/" + channelID: ids,
+	} {
+		var got []string
+
+		for query := ""; ; {
+			body := do(t, srv, http.MethodGet, path+query, nil).body
+
+			cards := card.FindAllStringSubmatch(body, -1)
+			if len(cards) > 24 {
+				t.Errorf("GET %s lists %d videos, want at most 24", path+query, len(cards))
 			}
-		}
 
-		m := next.FindStringSubmatch(first)
-		if m == nil {
-			t.Fatalf("GET /followed doesn't link to the next page\n%s", first)
-		}
-
-		second := do(t, srv, http.MethodGet, html.UnescapeString(m[1]), nil).body
-		if got := listed(second); !slices.Equal(got, ids[24:48]) {
-			t.Errorf("after seeing videos on page 1, page 2 lists %q, want the videos that followed page 1, %q", got, ids[24:48])
-		}
-
-		if !strings.Contains(second, "Page 2 of 3") {
-			t.Errorf("page 2 doesn't say it is page 2 of 3\n%s", second)
-		}
-
-		time.Sleep(time.Minute)
-
-		if got := listed(do(t, srv, http.MethodGet, "/followed", nil).body); !slices.Equal(got, ids[5:29]) {
-			t.Errorf("opened again, GET /followed lists %q, want the 24 newest unseen, %q", got, ids[5:29])
-		}
-
-		for _, id := range ids[24:48] {
-			if err := srv.Store.MarkSeen(t.Context(), id); err != nil {
-				t.Fatal(err)
+			for _, m := range cards {
+				got = append(got, m[1])
 			}
+
+			m := next.FindStringSubmatch(body)
+			if m == nil {
+				break
+			}
+
+			query = html.UnescapeString(m[1])
 		}
 
-		if body := do(t, srv, http.MethodGet, html.UnescapeString(m[1]), nil).body; !strings.Contains(body, "everything on this page") || !next.MatchString(body) {
-			t.Errorf("a page whose videos are all seen doesn't say so and lead to the next page\n%s", body)
+		if body := do(t, srv, http.MethodGet, path+"?after=0.", nil).body; !strings.Contains(body, "No more videos.") {
+			t.Errorf("a page of %s after the last video doesn't say there are no more\n%s", path, body)
 		}
-	})
+
+		if !slices.Equal(got, want) {
+			t.Errorf("the pages of %s list %q, want %q", path, got, want)
+		}
+	}
 }
 
 func setTier(t *testing.T, srv *web.Server, id string, tier store.Tier) response {
@@ -537,6 +417,10 @@ func TestSetTier(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
+	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
+		t.Fatalf("before the tier change, GET / doesn't list %s", newestVideo)
+	}
+
 	resp := setTier(t, srv, channelID, store.Followed)
 	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
 		t.Fatalf("POST tier = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
@@ -547,9 +431,15 @@ func TestSetTier(t *testing.T) {
 	}
 
 	for path, want := range map[string]bool{"/": false, "/followed": true} {
-		if got := slices.Contains(listed(do(t, srv, http.MethodGet, path, nil).body), newestVideo); got != want {
+		if got := strings.Contains(do(t, srv, http.MethodGet, path, nil).body, newestVideo); got != want {
 			t.Errorf("after moving the channel to Followed, GET %s lists its video: %t, want %t", path, got, want)
 		}
+	}
+
+	setTier(t, srv, channelID, store.Subscribed)
+
+	if got := channelTier(t, srv, channelID); got != store.Subscribed {
+		t.Errorf("after moving the channel back to Subscribed, its tier is %q", got)
 	}
 }
 
@@ -602,6 +492,7 @@ func TestNotFound(t *testing.T) {
 		{http.MethodPost, "/channels/UCnope/remove"},
 		{http.MethodGet, "/channels/UCnope"},
 		{http.MethodGet, "/nope"},
+		{http.MethodGet, "/history?after=nope"},
 	} {
 		if resp := do(t, srv, tt.method, tt.target, url.Values{"tier": {"followed"}}); resp.status != http.StatusNotFound {
 			t.Errorf("%s %s = %d, want 404", tt.method, tt.target, resp.status)
@@ -629,7 +520,7 @@ func TestChannelLinks(t *testing.T) {
 
 func TestChannelPage(t *testing.T) {
 	srv := newServer(t, false)
-	addChannel(t, srv, channelURL, store.Followed)
+	addChannel(t, srv, channelURL, store.Subscribed)
 
 	path := "/channels/" + channelID
 
@@ -638,15 +529,11 @@ func TestChannelPage(t *testing.T) {
 		t.Fatalf("GET %s = %d, want 200\n%s", path, resp.status, resp.body)
 	}
 
-	if got := listed(resp.body); len(got) != 15 {
-		t.Errorf("GET %s lists %d videos, want all 15, seen or not", path, len(got))
-	}
-
 	for _, want := range []string{
 		html.EscapeString(channelName),
 		`href="` + channelURL + `"`,
-		"/videos/" + newestVideo + "/seen",
-		"/videos/" + backlogVideo + "/unseen",
+		"/watch/" + newestVideo,
+		"/watch/" + backlogVideo,
 	} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET %s doesn't contain %q\n%s", path, want, resp.body)

@@ -1,6 +1,5 @@
-{{define "main" -}}
+{{template "head" .}}
 {{with .Content}}
-<h1 class="hidden">Channels</h1>
 <h2>Add a channel</h2>
 {{with .Error}}
 	<p class="error">{{.}}</p>
@@ -21,9 +20,9 @@
 		<label><input type="radio" name="tier" value="subscribed"{{if eq .Tier "subscribed"}} checked{{end}}> Subscribed</label>
 		<label><input type="radio" name="tier" value="followed"{{if eq .Tier "followed"}} checked{{end}}> Followed</label>
 	</span>
-	<button class="btn solid">Add</button>
+	<button class="primary">Add</button>
 </form>
-<h2>Your channels</h2>
+<h2>Channels</h2>
 {{if .Channels}}
 	<table class="channels">
 		<thead>
@@ -43,21 +42,21 @@
 					</td>
 					<td class="tier">{{.Tier}}</td>
 					<td class="refreshed">
-						{{ago .LastSuccess}}
+						{{template "time" .LastSuccess}}
 						{{with .LastError}}
-							<span class="failing">{{.}} (failing since {{ago $c.FailingSince}})</span>
+							<span class="failing">{{.}} (failing since {{template "time" $c.FailingSince}})</span>
 						{{end}}
 					</td>
 					<td class="actions">
 						<form method="post" action="/channels/{{.ID}}/tier">
 							{{if eq .Tier "subscribed"}}
-								<button class="btn" name="tier" value="followed" aria-label="Move {{.Name}} to Followed">Move to Followed</button>
+								<button name="tier" value="followed" aria-label="Move {{.Name}} to Followed">Move to Followed</button>
 							{{else}}
-								<button class="btn" name="tier" value="subscribed" aria-label="Move {{.Name}} to Subscribed">Move to Subscribed</button>
+								<button name="tier" value="subscribed" aria-label="Move {{.Name}} to Subscribed">Move to Subscribed</button>
 							{{end}}
 						</form>
 						<form method="post" action="/channels/{{.ID}}/remove" onsubmit="return confirm('Remove {{.Name}} and its videos?')">
-							<button class="btn" aria-label="Remove {{.Name}}">Remove</button>
+							<button class="danger" aria-label="Remove {{.Name}}">Remove</button>
 						</form>
 					</td>
 				</tr>
@@ -65,7 +64,7 @@
 		</tbody>
 	</table>
 {{else}}
-	<p class="none">No channels yet.</p>
+	<p class="empty">No channels yet.</p>
 {{end}}
 {{end}}
-{{end}}
+{{template "foot"}}

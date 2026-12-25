@@ -1,33 +1,13 @@
-{{define "main" -}}
+{{template "head" .}}
 {{with .Content}}
-<div class="watch">
-	<article data-video data-watch{{if .Video.Seen}} data-seen{{end}}>
-		<iframe src="https://www.youtube-nocookie.com/embed/{{.Video.ID}}" title="{{.Video.Title}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
-		<h1>{{.Video.Title}}</h1>
-		<div class="by">
-			<a href="/channels/{{.Video.ChannelID}}">
-				{{template "picture" picture .Video.ChannelPicture .Video.ChannelName 40}}
-				<span><strong>{{.Video.ChannelName}}</strong><small>{{day .Video.Published}}</small></span>
-			</a>
-			<form method="post" action="/videos/{{.Video.ID}}/{{if .Video.Seen}}unseen{{else}}seen{{end}}" data-toggle>
-				<input type="hidden" name="return" value="{{$.Path}}">
-				<button class="btn">{{template "icon-seen"}}<span data-label>{{if .Video.Seen}}Mark unseen{{else}}Mark seen{{end}}</span></button>
-			</form>
-			<a class="btn" href="https://www.youtube.com/watch?v={{.Video.ID}}">Open on YouTube</a>
-		</div>
-	</article>
-	<aside>
-		<h2>Latest from {{.Video.ChannelName}}</h2>
-		{{if .More}}
-			<ul class="side">
-				{{range .More}}
-					{{template "card" .}}
-				{{end}}
-			</ul>
-		{{else}}
-			<p class="none">No other videos.</p>
-		{{end}}
-	</aside>
+<div class="watch" data-video{{if .Seen}} data-seen{{end}}>
+	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
+	<h2>{{.Title}}</h2>
+	<p class="meta">
+		{{.ChannelName}} · {{template "time" .Published}} ·
+		<a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube ↗</a>
+	</p>
+	{{template "mark" .}}
 </div>
 {{end}}
-{{end}}
+{{template "foot"}}
