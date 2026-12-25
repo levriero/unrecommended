@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.0
+
+- If YouTube has no details for a video, such as one that was just deleted, the channel's older videos still get their lengths.
+- A removed channel can't be moved between Subscribed and Followed from an old tab, and removing it again doesn't postpone its deletion.
+- With JavaScript on, a change that ends up on another page, such as a proxy's sign-in page, is reported as not saved. Before, the video was shown as seen.
+- The app doesn't start if `UNRECOMMENDED_ALLOWED_HOSTS` contains a scheme, port, path or wildcard. Entries written that way had no effect. Check the setting before you upgrade.
+- The health check uses the new `/healthz` address instead of the home page.
+- Other sites can't show the app in a frame.
+
 ## v0.9.0
 
 - Moving or removing a channel shows a message with an Undo button. Remove no longer asks you to confirm.
