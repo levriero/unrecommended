@@ -30,7 +30,7 @@ type browser struct {
 	url string
 }
 
-func newBrowser(t *testing.T, srv *web.Server) *browser {
+func newBrowser(t *testing.T, srv *web.Server, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
 
 	if testing.Short() {
@@ -45,6 +45,8 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 		chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"),
 		chromedp.Flag("no-proxy-server", true),
 	)
+	opts = append(opts, extra...)
+
 	if path := os.Getenv("CHROME_BIN"); path != "" {
 		opts = append(opts, chromedp.ExecPath(path))
 	}
@@ -446,32 +448,42 @@ func TestBrowserPages(t *testing.T) {
 	b.screenshot("first")
 }
 
+// Chrome loads a page again when going back if it hasn't kept it in memory.
+var backCases = map[string][]chromedp.ExecAllocatorOption{
+	"kept in memory": nil,
+	"loaded again":   {chromedp.Flag("disable-features", "BackForwardCache")},
+}
+
 func TestBrowserBackToAddChannel(t *testing.T) {
-	srv := newServer(t, false)
-	ids := addVideos(t, srv, store.Followed, 3)
-	b := newBrowser(t, srv)
+	for name, opts := range backCases {
+		t.Run(name, func(t *testing.T) {
+			srv := newServer(t, false)
+			ids := addVideos(t, srv, store.Followed, 3)
+			b := newBrowser(t, srv, opts...)
 
-	const address = "https://www.youtube.com/@nobody"
+			const address = "https://www.youtube.com/@nobody"
 
-	b.open("/channels")
-	b.click(addButton)
-	b.typeInto(`input[name="url"]`, address)
-	b.run(chromedp.KeyEvent(kb.Escape))
-	b.followTo(`nav a[href="/followed"]`, "/followed")
-	b.click(seenButton(ids[0]))
-	b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
-	// chromedp waits for a load event and new nodes, and Chrome sends neither for
-	// a page it kept in memory.
-	eval[bool](b, `setTimeout(() => history.back()); true`)
-	time.Sleep(500 * time.Millisecond)
+			b.open("/channels")
+			b.click(addButton)
+			b.typeInto(`input[name="url"]`, address)
+			b.run(chromedp.KeyEvent(kb.Escape))
+			b.followTo(`nav a[href="/followed"]`, "/followed")
+			b.click(seenButton(ids[0]))
+			b.run(chromedp.WaitVisible(chromedp.CSS(unseenButton(ids[0]))))
+			// chromedp waits for a load event and new nodes, and Chrome sends neither for
+			// a page it kept in memory.
+			eval[bool](b, `setTimeout(() => history.back()); true`)
+			time.Sleep(500 * time.Millisecond)
 
-	got := eval[[]string](b, fmt.Sprintf(`[
-		document.querySelector("nav a[href='/followed'] small").textContent,
-		document.querySelector(%q).textContent.match(/\d+ unseen/)?.[0],
-		document.querySelector("[name=url]").value,
-	]`, tile(channelID)))
-	if want := []string{"2", "2 unseen", address}; !slices.Equal(got, want) {
-		t.Errorf("after going back, the unseen followed count, the channel's tile and the form hold %q, want %q", got, want)
+			got := eval[[]string](b, fmt.Sprintf(`[
+				document.querySelector("nav a[href='/followed'] small").textContent,
+				document.querySelector(%q).textContent.match(/\d+ unseen/)?.[0],
+				document.querySelector("[name=url]").value,
+			]`, tile(channelID)))
+			if want := []string{"2", "2 unseen", address}; !slices.Equal(got, want) {
+				t.Errorf("after going back, the unseen followed count, the channel's tile and the form hold %q, want %q", got, want)
+			}
+		})
 	}
 }
 

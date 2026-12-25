@@ -17,7 +17,7 @@ window.addEventListener("pageshow", (event) => {
 	if (!event.persisted && navigationType() !== "back_forward") return;
 
 	// Reloading would clear an address typed into the form.
-	if (document.querySelector(".add")) load(location.href).then(showChannels).catch(() => {});
+	if (document.querySelector(".add")) load(location.href, {cache: "no-cache"}).then(showChannels).catch(() => {});
 	else location.reload();
 });
 
