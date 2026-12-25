@@ -1,41 +1,41 @@
 # Unrecommended
 
-Unrecommended is a YouTube home page with no algorithm, like the Subscriptions page used to be, but without a Google account.
+Unrecommended shows new videos from the YouTube channels you choose, without recommendations or a Google account. It checks for uploads at startup and every 30 minutes.
 
-It keeps the channels you follow in a single SQLite file, and checks your channels for new videos when it starts and every 30 minutes after that.
+## Run locally
 
-## Running it with Docker
+From a clone of this repository, start the app with Docker Compose or Go, then open <http://localhost:8080>. Add a channel by its YouTube URL or `@handle`.
 
-Clone the repository and run:
+### Docker Compose
 
 ```sh
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080>. The [Compose file](compose.yaml) keeps the database in a volume called `data`.
+[Compose](compose.yaml) stores the SQLite database in the `data` volume.
 
-## Running it with Go
+### Go
 
-You'll need Go 1.27.5 or later. From a clone of the repository:
+Use the Go version specified in [go.mod](go.mod) or later.
 
 ```sh
 go run ./cmd/unrecommended
 ```
 
-The app serves on port 8080 and keeps the SQLite database in `unrecommended.db`, in the directory you run the command from.
+The app stores its database in `unrecommended.db` in the working directory.
 
-## Configuration
+## Custom host names
 
-| Setting | What it does |
-| --- | --- |
-| `UNRECOMMENDED_ALLOWED_HOSTS` | Comma-separated host names to answer, such as `unrecommended.lan`. The app always answers `localhost`, names ending in `.localhost` and IP addresses. |
-| `-dev` | Runs a development copy on port 8081 with `unrecommended-dev.db`. See [CONTRIBUTING.md](CONTRIBUTING.md). |
-| `-healthcheck` | Exits with status 1 unless the copy running on this machine answers its home page. |
+The app accepts requests for IP addresses, `localhost` and names ending in `.localhost`. For other names, set `UNRECOMMENDED_ALLOWED_HOSTS` to a comma-separated list, for example `unrecommended.lan,tv.lan`.
 
-## Working on it
+## Health check
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development copy and how to run the tests.
+`unrecommended -healthcheck` exits with status 1 unless the local home page returns HTTP 200.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing.
 
 ## Licence
 
-Unrecommended is licensed under the [GNU General Public License, version 3](LICENSE).
+[GNU General Public License, version 3](LICENSE)

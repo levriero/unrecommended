@@ -1,9 +1,5 @@
-// Package store keeps the app's channels and videos in a SQLite database.
-//
-// Methods that depend on the time, such as MarkSeen and Cleanup, read the
-// current time themselves. The store keeps times to the millisecond and
-// returns them in UTC. A method that returns an error has changed nothing in
-// the database.
+// Package store keeps channels and videos in SQLite. It returns times in UTC
+// with millisecond precision. Failed operations leave the database unchanged.
 package store
 
 import (
@@ -29,8 +25,8 @@ const (
 	seenByApp  = "app"
 )
 
-// ErrNotFound is the error that Store methods wrap when the channel, video
-// or page they are given doesn't exist.
+// ErrNotFound identifies a missing channel, video or page. Use [errors.Is] to
+// check for it.
 var ErrNotFound = errors.New("not found")
 
 // A Tier decides which list shows a channel's unseen videos.
@@ -51,23 +47,21 @@ type Channel struct {
 	Name string
 	Tier Tier
 
-	// Picture is the address of the channel's picture, or empty if SetPicture
-	// hasn't stored one.
+	// Picture is the channel image URL, or empty if unknown.
 	Picture string
 
 	// Unseen is how many of the channel's videos are unseen.
 	Unseen int
 
-	// LastSuccess is when the channel's feed was last fetched successfully,
-	// counting the fetch that added the channel.
+	// LastSuccess includes the initial fetch when adding a channel.
 	LastSuccess time.Time
 
 	// LastError is the error from the latest fetch, or empty if that fetch
 	// succeeded.
 	LastError string
 
-	// FailingSince is the time of the earliest failed fetch after
-	// LastSuccess, or the zero time if the latest fetch succeeded.
+	// FailingSince marks the first consecutive failure, or is zero after
+	// a successful fetch.
 	FailingSince time.Time
 }
 
@@ -80,7 +74,7 @@ type Video struct {
 	ChannelPicture string
 	Published      time.Time
 
-	// Length is how long the video is, or 0 if SetLength hasn't stored it.
+	// Length is zero if unknown.
 	Length time.Duration
 
 	// SeenAt is when the video was marked seen, or the zero time if it is
@@ -95,9 +89,8 @@ func (v Video) Seen() bool { return !v.SeenAt.IsZero() }
 type Page struct {
 	Videos []Video
 
-	// Next identifies the page that follows this one, or is empty if this is
-	// the last. That page starts after the last of Videos, even if the list has
-	// changed since.
+	// Next starts the following page after the last video on this page,
+	// even if the list changes. It is empty on the last page.
 	Next string
 }
 
@@ -116,19 +109,16 @@ func (e *DuplicateChannelError) Error() string {
 	return fmt.Sprintf("channel already added as %q", e.Channel.Name)
 }
 
-// A Store holds the channels and videos. It is safe for concurrent use by
-// multiple goroutines. Use Open to create one.
+// A Store is safe for concurrent use. Create one with [Open].
 type Store struct {
 	db *sql.DB
 }
 
-// Open opens the SQLite database at path, creating the file but not its
-// directory, and brings its schema up to date. While the database is open,
-// SQLite keeps its write-ahead log in two more files next to it, with "-wal"
-// and "-shm" added to the name.
+// Open creates or upgrades the database at path. The parent directory must
+// exist and be writable for SQLite’s -wal and -shm files.
 //
-// Open returns an error if path is empty or contains a '?', or if the schema
-// is newer than this package knows.
+// Open rejects empty paths, paths containing “?” and databases with a newer
+// schema than it supports.
 func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {
 		return nil, errors.New("store: open: empty path")
@@ -160,16 +150,13 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// AddChannel saves the channel that f was fetched from, with the given tier,
-// and treats f as the channel's latest successful fetch. It stores as unseen
-// the given number of f's videos, taking the most recently published first,
-// and stores the rest as seen, so that a new channel's older videos stay out
-// of Unseen. If unseen is 0 or less, it stores them all as seen. If the channel
-// was removed, AddChannel first deletes what the store kept of it.
+// AddChannel records f as the first successful fetch. The unseen argument
+// sets how many of the newest videos to leave unseen. The rest are marked
+// seen, as are all videos if unseen <= 0. Re-adding a removed channel
+// discards its previous data.
 //
-// AddChannel returns an error if tier isn't Subscribed or Followed, and an
-// error wrapping a *DuplicateChannelError if the store already has the
-// channel.
+// AddChannel rejects invalid tiers and wraps a [DuplicateChannelError] for an
+// existing channel.
 func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen int) (Channel, error) {
 	if !tier.Valid() {
 		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
@@ -253,9 +240,7 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	return channels, nil
 }
 
-// SetTier moves the channel with the given ID to tier. It returns an error if
-// tier isn't Subscribed or Followed, and an error wrapping ErrNotFound if the
-// store doesn't have the channel.
+// SetTier rejects invalid tiers and wraps [ErrNotFound] for a missing channel.
 func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 	if !tier.Valid() {
 		return fmt.Errorf("store: set tier of %s: invalid tier %q", id, tier)
@@ -268,9 +253,9 @@ func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 	return nil
 }
 
-// RemoveChannel hides the channel with the given ID and its videos from the
-// methods that return channels, videos and counts, except RemovedChannel.
-// RestoreChannel can bring them back until Cleanup deletes them.
+// RemoveChannel hides a channel and its videos from lists and counts.
+// [Store.RemovedChannel] and [Store.RestoreChannel] remain available until
+// [Store.Cleanup] deletes the channel.
 func (s *Store) RemoveChannel(ctx context.Context, id string) error {
 	if err := execOne(ctx, s.db, "UPDATE channel SET removed_at = ? WHERE id = ?", time.Now().UnixMilli(), id); err != nil {
 		return fmt.Errorf("store: remove channel %s: %w", id, err)
@@ -301,17 +286,13 @@ func (s *Store) RestoreChannel(ctx context.Context, id string) error {
 	return nil
 }
 
-// RecordFetch saves a successful fetch of a channel's feed as the channel's
-// latest, and clears the channel's error. It adds the videos in f that the
-// store doesn't have, and updates the titles of the others without changing
-// whether they are seen. It doesn't change the channel's name.
+// RecordFetch clears the last fetch error and updates video titles without
+// changing the channel name or existing seen times. It wraps [ErrNotFound]
+// if the channel is missing.
 //
-// RecordFetch adds a video as unseen, or as seen if it was published before
-// every video in the previous successful fetch, as happens when the channel
-// deletes or hides a later one.
-//
-// RecordFetch returns an error wrapping ErrNotFound if the store doesn't have
-// the channel.
+// New videos are unseen unless they predate every video in the previous
+// successful feed. This keeps older uploads out of the unseen list when a
+// newer video disappears.
 func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
 	now := time.Now()
 
@@ -358,10 +339,8 @@ func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
 	return nil
 }
 
-// RecordFetchError saves fetchErr, which must not be nil, as the error of the
-// latest fetch of the channel with the given ID. The channel keeps its videos.
-// If the previous fetch succeeded, the current time becomes the channel's
-// FailingSince.
+// RecordFetchError records a non-nil fetchErr without changing videos. The
+// first failure after a successful fetch sets FailingSince.
 func (s *Store) RecordFetchError(ctx context.Context, id string, fetchErr error) error {
 	err := execOne(ctx, s.db,
 		"UPDATE channel SET last_error = ?, failing_since = coalesce(failing_since, ?) WHERE id = ?",
@@ -383,8 +362,8 @@ func (s *Store) SetPicture(ctx context.Context, id, picture string) error {
 	return nil
 }
 
-// VideosWithoutLength returns the videos in the latest successful fetch of the
-// channel with the given ID whose length isn't stored, newest first.
+// VideosWithoutLength lists videos from the latest successful feed with
+// unknown lengths, newest first.
 func (s *Store) VideosWithoutLength(ctx context.Context, channelID string) ([]Video, error) {
 	videos, err := s.videos(ctx, `
 		WHERE v.channel_id = ? AND v.in_feed = 1 AND v.length_seconds = 0
@@ -436,9 +415,8 @@ func (s *Store) UnseenCounts(ctx context.Context) (UnseenCounts, error) {
 	return n, nil
 }
 
-// Unseen returns a page of up to size of the unseen videos from the channels in
-// tier, newest first. The page is the first if after is empty, and otherwise
-// the one that an earlier page's Next identifies.
+// Unseen lists unseen videos in tier, newest first, up to size per page. Pass
+// an empty after for the first page and [Page.Next] for subsequent pages.
 func (s *Store) Unseen(ctx context.Context, tier Tier, after string, size int) (Page, error) {
 	p, err := s.page(ctx, newestFirst, after, size, "c.tier = ? AND v.seen_at IS NULL", tier)
 	if err != nil {
@@ -448,11 +426,9 @@ func (s *Store) Unseen(ctx context.Context, tier Tier, after string, size int) (
 	return p, nil
 }
 
-// ChannelVideos returns a page of the stored videos of the channel with the
-// given ID, seen or not, newest first. They are the videos the channel's latest
-// successful fetch listed and any older ones that Cleanup hasn't deleted. If
-// the store has no such channel, the page is empty. ChannelVideos uses after
-// and size as Unseen does.
+// ChannelVideos lists all stored videos for a channel, newest first,
+// including older videos still awaiting cleanup. A missing channel yields an
+// empty page. Pagination follows [Store.Unseen].
 func (s *Store) ChannelVideos(ctx context.Context, id, after string, size int) (Page, error) {
 	p, err := s.page(ctx, newestFirst, after, size, "v.channel_id = ?", id)
 	if err != nil {
@@ -462,9 +438,9 @@ func (s *Store) ChannelVideos(ctx context.Context, id, after string, size int) (
 	return p, nil
 }
 
-// History returns a page of the videos marked seen by MarkSeen, most recently
-// seen first. It omits videos that the store marked seen itself. History uses
-// after and size as Unseen does.
+// History lists videos marked by [Store.MarkSeen], most recently seen first.
+// It excludes videos marked automatically by the store. Pagination follows
+// [Store.Unseen].
 func (s *Store) History(ctx context.Context, after string, size int) (Page, error) {
 	p, err := s.page(ctx, lastSeenFirst, after, size, "v.seen_by = ?", seenByUser)
 	if err != nil {
@@ -474,9 +450,7 @@ func (s *Store) History(ctx context.Context, after string, size int) (Page, erro
 	return p, nil
 }
 
-// MarkSeen sets the seen time of the video with the given ID to now, even if
-// it was already seen. The video leaves Unseen and becomes the first in
-// History.
+// MarkSeen moves the video to the top of History, even if already seen.
 func (s *Store) MarkSeen(ctx context.Context, id string) error {
 	err := execOne(ctx, s.db, "UPDATE video SET seen_at = ?, seen_by = ? WHERE id = ?",
 		time.Now().UnixMilli(), seenByUser, id)
@@ -487,8 +461,7 @@ func (s *Store) MarkSeen(ctx context.Context, id string) error {
 	return nil
 }
 
-// MarkUnseen clears the seen time of the video with the given ID. The video
-// leaves History and returns to Unseen.
+// MarkUnseen removes the video from History and returns it to Unseen.
 func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 	if err := execOne(ctx, s.db, "UPDATE video SET seen_at = NULL, seen_by = NULL WHERE id = ?", id); err != nil {
 		return fmt.Errorf("store: mark %s unseen: %w", id, err)
@@ -497,11 +470,10 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 	return nil
 }
 
-// Cleanup deletes the channels removed more than 48 hours ago, with their
-// videos. It also deletes each video that its channel's latest successful fetch
-// didn't list, if the store marked the video seen itself more than 48 hours
-// ago. Cleanup returns the number of those videos, without the ones of removed
-// channels.
+// Cleanup deletes channels removed more than 48 hours ago and their videos.
+// It also deletes videos absent from the latest successful feed that the
+// store automatically marked seen more than 48 hours ago. The count includes
+// only this second group.
 func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 	cutoff := time.Now().Add(-retention).UnixMilli()
 

@@ -9,12 +9,11 @@ import (
 	"github.com/levriero/unrecommended/internal/youtube"
 )
 
-// Update fetches and stores the picture of c and the lengths of the videos that
-// Store.VideosWithoutLength lists for it, stopping at the first error. If c has
-// a picture and every video has a length, Update sends no requests.
+// Update refreshes the channel picture and fills in missing video lengths for
+// the latest feed. It skips YouTube requests if both are complete.
 //
-// Update returns an error wrapping store.ErrNotFound if the store no longer has
-// the channel or a video.
+// Update stops at the first error, wrapping [store.ErrNotFound] if the
+// channel or a video has disappeared.
 func Update(ctx context.Context, s *store.Store, yt *youtube.Client, c store.Channel) error {
 	videos, err := s.VideosWithoutLength(ctx, c.ID)
 	if err != nil {

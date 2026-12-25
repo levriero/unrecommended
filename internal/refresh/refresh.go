@@ -1,6 +1,4 @@
-// Package refresh keeps the store up to date: it fetches every channel's feed
-// on a schedule and regularly deletes removed channels and videos no list needs
-// any more.
+// Package refresh schedules channel updates and database cleanup.
 package refresh
 
 import (
@@ -28,22 +26,18 @@ type Refresher struct {
 	Feeds   *feed.Client
 	YouTube *youtube.Client
 
-	// Logger records failed fetches, failed updates of channels' details and a
-	// summary of each refresh and cleanup. If it is nil, Run uses
-	// slog.Default().
+	// Logger records errors and refresh and cleanup summaries. It
+	// defaults to [slog.Default].
 	Logger *slog.Logger
 }
 
-// Run refreshes every channel and then runs Store.Cleanup straight away.
-// After that it refreshes every 30 minutes and cleans up every 48 hours,
-// counted from when Run was called, until ctx is done. If a refresh or
-// cleanup is still running when the next one is due, the next one waits for
-// it and Run skips any that would have started in the meantime.
+// Run refreshes channels every 30 minutes and cleans up the store every
+// 48 hours until ctx is done. Both tasks run at startup. They never overlap
+// and run at most once each to catch up after a delay.
 //
-// A refresh fetches the channels one at a time and records each result with
-// Store.RecordFetch or Store.RecordFetchError. It then calls details.Update for
-// each channel, and logs any error without counting it as a failed fetch. When
-// ctx is done, Run stops without recording the fetch in progress.
+// Run records feed failures separately from errors fetching pictures or video
+// lengths, which it only logs. Cancellation leaves the current fetch
+// unrecorded.
 func (r *Refresher) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
