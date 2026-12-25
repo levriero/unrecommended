@@ -1,4 +1,4 @@
-package details_test
+package channels
 
 import (
 	"io"
@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/details"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/youtube"
 )
@@ -26,7 +25,7 @@ func newFeed(ids ...string) *youtube.Feed {
 	return f
 }
 
-func TestUpdate(t *testing.T) {
+func TestUpdateDetails(t *testing.T) {
 	var requests []string
 
 	mux := http.NewServeMux()
@@ -76,6 +75,8 @@ func TestUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	m := &Manager{Store: s, YouTube: &youtube.Client{Endpoint: srv.URL}}
+
 	for _, step := range []struct {
 		name    string
 		videos  []string
@@ -99,9 +100,9 @@ func TestUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		err = details.Update(t.Context(), s, &youtube.Client{Endpoint: srv.URL}, c)
+		err = m.updateDetails(t.Context(), c)
 		if (err != nil) != step.wantErr || !slices.Equal(requests, step.want) {
-			t.Errorf("%s: Update() error = %v after requests %v, want error %t after %v", step.name, err, requests, step.wantErr, step.want)
+			t.Errorf("%s: updateDetails() error = %v after requests %v, want error %t after %v", step.name, err, requests, step.wantErr, step.want)
 		}
 	}
 

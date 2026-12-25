@@ -51,21 +51,12 @@ linters:
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
             - modernc.org/sqlite$
-        details:
+        channels:
           list-mode: strict
-          files: ["**/internal/details/*.go"]
+          files: ["**/internal/channels/*.go"]
           allow:
             - $gostd
-            - github.com/levriero/unrecommended/internal/details$
-            - github.com/levriero/unrecommended/internal/store$
-            - github.com/levriero/unrecommended/internal/youtube$
-        refresh:
-          list-mode: strict
-          files: ["**/internal/refresh/*.go"]
-          allow:
-            - $gostd
-            - github.com/levriero/unrecommended/internal/refresh$
-            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/channels$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
         web:
@@ -74,16 +65,15 @@ linters:
           allow:
             - $gostd
             - github.com/levriero/unrecommended/internal/web$
-            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/channels$
             - github.com/levriero/unrecommended/internal/store$
-            - github.com/levriero/unrecommended/internal/youtube$
         web-tests:
           list-mode: strict
           files: ["**/internal/web/*_test.go"]
           allow:
             - $gostd
             - github.com/levriero/unrecommended/internal/web$
-            - github.com/levriero/unrecommended/internal/details$
+            - github.com/levriero/unrecommended/internal/channels$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
             - github.com/chromedp
@@ -100,8 +90,7 @@ linters:
             - "!**/cmd/**/*.go"
             - "!**/internal/youtube/*.go"
             - "!**/internal/store/*.go"
-            - "!**/internal/details/*.go"
-            - "!**/internal/refresh/*.go"
+            - "!**/internal/channels/*.go"
             - "!**/internal/web/*.go"
           allow:
             - $gostd
