@@ -1,4 +1,4 @@
-package refresh_test
+package channels_test
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/refresh"
+	"github.com/levriero/unrecommended/internal/channels"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/youtube"
 )
@@ -85,7 +85,7 @@ func (c *requestCounts) get(id string) int {
 	return c.m[id]
 }
 
-func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
+func setup(t *testing.T, endpoint string) (*store.Store, *channels.Manager) {
 	t.Helper()
 
 	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
@@ -118,19 +118,19 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 	// transport goroutine waits on the network.
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
-	return s, &refresh.Refresher{
+	return s, &channels.Manager{
 		Store:   s,
 		YouTube: &youtube.Client{HTTPClient: client, Endpoint: endpoint + "/api", FeedEndpoint: endpoint, FeedAttempts: 1},
 	}
 }
 
-func start(t *testing.T, r *refresh.Refresher) (stop func()) {
+func start(t *testing.T, m *channels.Manager) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 
 	go func() {
-		r.Run(ctx)
+		m.Run(ctx)
 		close(done)
 	}()
 
@@ -143,14 +143,14 @@ func start(t *testing.T, r *refresh.Refresher) (stop func()) {
 func TestRunRecordsFetches(t *testing.T) {
 	endpoint, _ := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		s, r := setup(t, endpoint)
+		s, m := setup(t, endpoint)
 		if _, err := s.AddChannel(t.Context(), &youtube.Feed{ChannelID: badChannel, ChannelName: "Bad"}, store.Followed, 0); err != nil {
 			t.Fatal(err)
 		}
 
 		time.Sleep(time.Hour)
 
-		stop := start(t, r)
+		stop := start(t, m)
 		defer stop()
 
 		synctest.Wait()
@@ -187,9 +187,9 @@ func TestRunRecordsFetches(t *testing.T) {
 func TestRunRefreshesEvery30Minutes(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		_, r := setup(t, endpoint)
+		_, m := setup(t, endpoint)
 
-		stop := start(t, r)
+		stop := start(t, m)
 		defer stop()
 
 		for _, step := range []struct {
@@ -214,12 +214,12 @@ func TestRunRefreshesEvery30Minutes(t *testing.T) {
 func TestRunFetchesDetailsAfterFeeds(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		s, r := setup(t, endpoint)
+		s, m := setup(t, endpoint)
 		if _, err := s.AddChannel(t.Context(), &youtube.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
 			t.Fatal(err)
 		}
 
-		stop := start(t, r)
+		stop := start(t, m)
 		defer stop()
 
 		synctest.Wait()
@@ -242,10 +242,10 @@ func TestRunFetchesDetailsAfterFeeds(t *testing.T) {
 func TestRunKeepsRefreshingWithoutDetails(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		s, r := setup(t, endpoint)
-		r.YouTube.Endpoint = endpoint + "/missing"
+		s, m := setup(t, endpoint)
+		m.YouTube.Endpoint = endpoint + "/missing"
 
-		stop := start(t, r)
+		stop := start(t, m)
 		defer stop()
 
 		time.Sleep(30 * time.Minute)
@@ -269,11 +269,11 @@ func TestRunKeepsRefreshingWithoutDetails(t *testing.T) {
 func TestRunCleansUpAtStart(t *testing.T) {
 	endpoint, _ := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		s, r := setup(t, endpoint)
+		s, m := setup(t, endpoint)
 
 		time.Sleep(49 * time.Hour)
 
-		stop := start(t, r)
+		stop := start(t, m)
 		defer stop()
 
 		synctest.Wait()
@@ -287,11 +287,11 @@ func TestRunCleansUpAtStart(t *testing.T) {
 func TestRunCleansUpEvery48Hours(t *testing.T) {
 	endpoint, _ := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		s, r := setup(t, endpoint)
+		s, m := setup(t, endpoint)
 
 		time.Sleep(time.Hour)
 
-		stop := start(t, r)
+		stop := start(t, m)
 		defer stop()
 
 		time.Sleep(47*time.Hour + 59*time.Minute)
@@ -313,8 +313,8 @@ func TestRunCleansUpEvery48Hours(t *testing.T) {
 func TestRunStopsWhenContextDone(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
-		_, r := setup(t, endpoint)
-		stop := start(t, r)
+		_, m := setup(t, endpoint)
+		stop := start(t, m)
 
 		synctest.Wait()
 		stop()

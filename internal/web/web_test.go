@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/levriero/unrecommended/internal/channels"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
 	"github.com/levriero/unrecommended/internal/youtube"
@@ -95,11 +96,13 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	yt := httptest.NewServer(api)
 	t.Cleanup(yt.Close)
 
-	return &web.Server{
-		Store:   openStore(t),
-		YouTube: &youtube.Client{Endpoint: yt.URL, FeedEndpoint: feeds.URL, FeedAttempts: 1},
-		Dev:     dev,
-	}
+	s := openStore(t)
+
+	return &web.Server{Store: s, Channels: &channels.Manager{
+		Store:     s,
+		YouTube:   &youtube.Client{Endpoint: yt.URL, FeedEndpoint: feeds.URL, FeedAttempts: 1},
+		AllUnseen: dev,
+	}}
 }
 
 type response struct {
@@ -172,7 +175,7 @@ func TestAddChannel(t *testing.T) {
 
 func TestAddChannelWithoutDetails(t *testing.T) {
 	srv := newServer(t, false)
-	srv.YouTube.Endpoint += "/missing"
+	srv.Channels.YouTube.Endpoint += "/missing"
 
 	if resp := addChannel(t, srv, "https://www.youtube.com/channel/"+channelID, store.Subscribed); resp.status != http.StatusSeeOther {
 		t.Fatalf("POST /channels = %d, want 303 although YouTube gives no details\n%s", resp.status, resp.body)
@@ -245,7 +248,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(feeds.Close)
-	srv.YouTube.FeedEndpoint = feeds.URL
+	srv.Channels.YouTube.FeedEndpoint = feeds.URL
 
 	resp := addChannel(t, srv, channelURL+"/videos", store.Followed)
 	if resp.status != http.StatusConflict || !strings.Contains(resp.body, channelName) {

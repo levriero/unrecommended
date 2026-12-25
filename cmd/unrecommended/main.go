@@ -22,7 +22,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/refresh"
+	"github.com/levriero/unrecommended/internal/channels"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
 	"github.com/levriero/unrecommended/internal/youtube"
@@ -94,7 +94,7 @@ func run(dev bool) error {
 		}
 	}()
 
-	yt := &youtube.Client{}
+	manager := &channels.Manager{Store: st, YouTube: &youtube.Client{}, AllUnseen: dev}
 
 	var allowedHosts []string
 
@@ -112,14 +112,13 @@ func run(dev bool) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
-	wg.Go(func() { (&refresh.Refresher{Store: st, YouTube: yt}).Run(ctx) })
+	wg.Go(func() { manager.Run(ctx) })
 
 	srv := &http.Server{
 		Handler: (&web.Server{
 			Store:        st,
-			YouTube:      yt,
+			Channels:     manager,
 			AllowedHosts: allowedHosts,
-			Dev:          dev,
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

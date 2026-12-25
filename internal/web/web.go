@@ -23,9 +23,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/details"
+	"github.com/levriero/unrecommended/internal/channels"
 	"github.com/levriero/unrecommended/internal/store"
-	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 //go:embed templates/*.html
@@ -52,29 +51,23 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 }).ParseFS(templateFS, "templates/*.html"))
 
 const (
-	pageSize    = 24
-	latestSize  = 7
-	unseenOnAdd = 3
+	pageSize   = 24
+	latestSize = 7
 )
 
-// A Server handles the app's HTTP requests. Store and YouTube must be
-// set before Handler is called.
+// A Server handles the app's HTTP requests. Store and Channels must be set
+// before Handler is called.
 type Server struct {
-	Store   *store.Store
-	YouTube *youtube.Client
+	Store    *store.Store
+	Channels *channels.Manager
 
-	// Logger records request errors and failures to fetch channel
-	// details. It defaults to [slog.Default].
+	// Logger records request errors. It defaults to [slog.Default].
 	Logger *slog.Logger
 
 	// AllowedHosts lists additional host names without ports. IP
 	// addresses, localhost and names ending in .localhost are always
 	// allowed.
 	AllowedHosts []string
-
-	// Dev makes all of a newly added channel's videos unseen, instead of
-	// only its 3 most recent.
-	Dev bool
 }
 
 // Handler rejects unknown hosts with HTTP 400 and blocks state changes that
@@ -306,55 +299,25 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := s.YouTube.ChannelID(r.Context(), page.URL)
-	if errors.Is(err, youtube.ErrNotChannel) {
+	c, err := s.Channels.Add(r.Context(), page.URL, page.Tier)
+	if errors.Is(err, channels.ErrNotChannel) {
 		fail(http.StatusBadRequest, "That isn't a YouTube channel. Paste the channel's URL, such as https://www.youtube.com/@name.")
 		return
 	}
 
-	if err != nil {
-		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't look up the channel: %v", err))
-		return
-	}
-
-	duplicate := func(c store.Channel) {
-		fail(http.StatusConflict, fmt.Sprintf("This channel is already added as %q.", c.Name))
-	}
-	c, err := s.Store.Channel(r.Context(), id)
-	if err == nil {
-		duplicate(c)
-		return
-	}
-
-	if !errors.Is(err, store.ErrNotFound) {
-		s.serverError(w, r, err)
-		return
-	}
-
-	f, err := s.YouTube.Feed(r.Context(), id)
-	if err != nil {
-		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't read the channel's feed: %v", err))
-		return
-	}
-
-	unseen := unseenOnAdd
-	if s.Dev {
-		unseen = len(f.Videos)
-	}
-
-	c, err = s.Store.AddChannel(r.Context(), f, page.Tier, unseen)
 	if dup, ok := errors.AsType[*store.DuplicateChannelError](err); ok {
-		duplicate(dup.Channel)
+		fail(http.StatusConflict, fmt.Sprintf("This channel is already added as %q.", dup.Channel.Name))
+		return
+	}
+
+	if fetchErr, ok := errors.AsType[*channels.FetchError](err); ok {
+		fail(http.StatusBadGateway, fmt.Sprintf("Couldn't read the channel from YouTube: %v", fetchErr))
 		return
 	}
 
 	if err != nil {
 		s.serverError(w, r, err)
 		return
-	}
-
-	if err := details.Update(r.Context(), s.Store, s.YouTube, c); err != nil {
-		s.logger().Warn("adding channel: updating details", "channel", c.ID, "name", c.Name, "err", err)
 	}
 
 	http.Redirect(w, r, changeURL("/channels", "added", c.ID), http.StatusSeeOther)
@@ -422,13 +385,13 @@ func (s *Server) notice(r *http.Request) (*notice, error) {
 }
 
 func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage) {
-	channels, err := s.Store.Channels(r.Context())
+	all, err := s.Store.Channels(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 
-	for _, c := range channels {
+	for _, c := range all {
 		if c.Tier == store.Subscribed {
 			page.Subscribed = append(page.Subscribed, c)
 		} else {
