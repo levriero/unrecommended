@@ -1,12 +1,6 @@
-// Package web serves the app's pages: a list of unseen videos for each tier, a
-// Watch page for each video that also lists its channel's latest videos, a
-// History page of the videos marked seen, a Channels page for adding, moving
-// and removing channels, and a page for each channel that shows its stored
-// videos and can move or remove it. Moving or removing a channel shows a
-// message that can undo it.
-//
-// Every page works without JavaScript, but opening a Watch page marks its video
-// seen only with JavaScript on.
+// Package web serves the video lists, player and channel settings. Pages work
+// without JavaScript. Only browsers running JavaScript mark videos seen
+// automatically when the watch page opens.
 package web
 
 import (
@@ -71,14 +65,13 @@ type Server struct {
 	Feeds   *feed.Client
 	YouTube *youtube.Client
 
-	// Logger records errors that a request can't recover from, and failures to
-	// get an added channel's picture or video lengths. If it is nil, the server
-	// uses slog.Default().
+	// Logger records request errors and failures to fetch channel
+	// details. It defaults to [slog.Default].
 	Logger *slog.Logger
 
-	// AllowedHosts lists host names, without ports, that the server answers
-	// to as well as IP addresses, "localhost" and names ending in
-	// ".localhost". The server replies 400 Bad Request to any other host.
+	// AllowedHosts lists additional host names without ports. IP
+	// addresses, localhost and names ending in .localhost are always
+	// allowed.
 	AllowedHosts []string
 
 	// Dev makes all of a newly added channel's videos unseen, instead of
@@ -86,9 +79,8 @@ type Server struct {
 	Dev bool
 }
 
-// Handler returns the server's routes. It rejects requests for hosts it
-// doesn't answer to, as AllowedHosts describes, and state-changing requests
-// that a browser marks as cross-origin.
+// Handler rejects unknown hosts with HTTP 400 and blocks state changes that
+// browsers flag as cross-origin.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.unseen(store.Subscribed, "Subscribed"))

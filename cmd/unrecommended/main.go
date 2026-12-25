@@ -1,23 +1,10 @@
-// Command unrecommended serves a home page of new videos from chosen YouTube
-// channels on port 8080, keeping its state in unrecommended.db in the working
-// directory. It refreshes the channels' feeds when it starts and every 30
-// minutes after that.
+// Command unrecommended serves new videos from selected YouTube channels at
+// http://localhost:8080. It stores subscriptions and viewing history in
+// unrecommended.db in the working directory.
 //
-// Usage:
-//
-//	unrecommended [-dev] [-healthcheck]
-//
-// The -dev flag runs a development instance alongside the normal one: it
-// serves on port 8081, keeps its state in unrecommended-dev.db, and leaves
-// unseen every video already in a new channel's feed.
-//
-// The -healthcheck flag requests the home page of the instance running on this
-// machine and exits with status 1 if it does not answer 200 OK.
-//
-// The app answers requests for IP addresses, "localhost" and names ending in
-// ".localhost", plus the comma-separated host names in
-// UNRECOMMENDED_ALLOWED_HOSTS, such as "unrecommended.lan". It replies 400 Bad
-// Request to requests for any other host.
+// With -dev, the server uses port 8081 and a separate database.
+// With -healthcheck, the command exits with status 1 unless the local
+// server returns HTTP 200 for the home page.
 package main
 
 import (

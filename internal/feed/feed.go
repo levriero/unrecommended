@@ -1,7 +1,4 @@
-// Package feed fetches and parses the Atom feed of a YouTube channel's
-// long-form uploads playlist.
-//
-// YouTube doesn't document these feeds.
+// Package feed reads YouTube’s undocumented Atom feeds for long-form uploads.
 package feed
 
 import (
@@ -57,11 +54,9 @@ type atomEntry struct {
 	Published string `xml:"published"`
 }
 
-// Parse reads a channel's uploads feed from r. It takes the channel name from
-// the feed's author, because the feed's title is always "Videos". Parse
-// returns an error if r doesn't hold an Atom feed, if the feed has no channel
-// ID or author name, or if an entry has no video ID, title or valid publish
-// time.
+// Parse reads an Atom feed, taking the channel name from the author. It
+// requires a channel ID and name, and a video ID, title and valid publication
+// time for each entry.
 func Parse(r io.Reader) (*Feed, error) {
 	var af atomFeed
 	if err := xml.NewDecoder(r).Decode(&af); err != nil {
@@ -107,33 +102,27 @@ func Parse(r io.Reader) (*Feed, error) {
 
 // A Client fetches channel feeds. The zero value is ready to use.
 type Client struct {
-	// HTTPClient sends the requests. If it is nil, Fetch uses a client with
-	// a 30-second timeout.
+	// HTTPClient defaults to a client with a 30-second timeout.
 	HTTPClient *http.Client
 
-	// Endpoint is the URL Fetch requests feeds from. If it is empty, Fetch
-	// uses DefaultEndpoint.
+	// Endpoint defaults to [DefaultEndpoint].
 	Endpoint string
 
-	// Attempts is how many times Fetch tries before it gives up. If it is
-	// zero, Fetch tries 3 times; if it is negative, Fetch tries once.
+	// Attempts defaults to three. A negative value disables retries.
 	Attempts int
 
-	// RetryDelay is how long Fetch waits between attempts. If it is zero,
-	// Fetch waits 2 seconds; if it is negative, Fetch doesn't wait.
+	// RetryDelay defaults to two seconds. A negative value disables the
+	// delay.
 	RetryDelay time.Duration
 }
 
-// Fetch downloads and parses the uploads feed of the channel with the given
-// ID, which must be a "UC" channel ID rather than a handle or URL. Fetch
-// returns an error without sending a request if the ID isn't valid, and
-// without retrying if the feed is for another channel.
+// Fetch reads the uploads feed for a channel ID (see [ValidChannelID]). It
+// rejects invalid IDs before sending a request and never retries a feed for a
+// different channel.
 //
-// YouTube's feed endpoint sometimes returns 404 or 500 for channels that work,
-// so Fetch retries all other failures, including a 404, a response that Parse
-// rejects and a response larger than 1 MiB. It stops after the number of
-// attempts set in c.Attempts and returns the last attempt's error. If ctx is
-// done first, Fetch stops waiting and returns an error that wraps ctx.Err().
+// Fetch retries other failures, including HTTP 404 (sometimes temporary),
+// malformed feeds and responses over 1 MiB. It returns the last error or
+// wraps ctx.Err() if cancelled.
 func (c *Client) Fetch(ctx context.Context, channelID string) (*Feed, error) {
 	if !ValidChannelID(channelID) {
 		return nil, fmt.Errorf("feed: invalid channel ID %q", channelID)

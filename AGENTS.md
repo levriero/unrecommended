@@ -1,17 +1,14 @@
 # Working on Unrecommended
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md), and run `mise exec -- just check` before every commit.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md). Run `mise exec -- just check` before every commit.
 
 ## Tests
 
-- To see the pages a browser test opens, run it with `-artifacts -outputdir <directory>`, which keeps its screenshots.
-- Use `testing/synctest` for anything that depends on time, instead of adding a clock parameter to the code.
-- Test a form that JavaScript enhances both with JavaScript on and with it off.
-
-## Schema changes
-
-`internal/store/testdata/schema` holds a database dump for each released schema version, which the tests upgrade. Add one when a release changes the schema.
+- Test forms that use JavaScript with it both enabled and disabled.
+- Use `testing/synctest` for time-dependent tests. Avoid adding clock parameters.
+- To keep browser screenshots, pass `-artifacts -outputdir <directory>` to `go test`.
 
 ## Releases
 
-When you prepare a release, write its notes in a `## vX.Y.Z` section of `CHANGELOG.md`. The release fails without that section.
+- Add release notes under `## vX.Y.Z` in `CHANGELOG.md`. The release fails without that heading.
+- If the schema changed, add a database dump to `internal/store/testdata/schema` for upgrade tests.

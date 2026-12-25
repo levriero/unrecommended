@@ -1,7 +1,5 @@
-// Package youtube looks up channel IDs, channel pictures and video lengths with
-// the internal API that YouTube's website uses.
-//
-// YouTube doesn't document the API.
+// Package youtube looks up channel and video details through the undocumented
+// API used by YouTube’s website.
 package youtube
 
 import (
@@ -33,12 +31,10 @@ var errNotFound = errors.New("not found")
 // A Client calls the API. The zero value is ready to use. Its methods don't
 // retry.
 type Client struct {
-	// HTTPClient sends the requests. If it is nil, the Client uses one with a
-	// 30-second timeout.
+	// HTTPClient defaults to a client with a 30-second timeout.
 	HTTPClient *http.Client
 
-	// Endpoint is the address of the API. If it is empty, the Client uses
-	// DefaultEndpoint.
+	// Endpoint defaults to [DefaultEndpoint].
 	Endpoint string
 }
 

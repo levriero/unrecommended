@@ -1,17 +1,19 @@
 # Contributing
 
-## Trying out a change
+Run `mise install` with [mise](https://mise.jdx.dev) to install the development tools. Install Chrome for the browser tests.
 
-`go run ./cmd/unrecommended -dev` starts a development copy on port 8081 with its own database: `unrecommended-dev.db`. Any channels you add to it will come with their videos unseen, so you get a full home page to look at straight away.
+## Try a change
 
-If you want to start from an empty database without touching the one you already have, build the binary and run it with `-dev` from a fresh directory.
+```sh
+go run ./cmd/unrecommended -dev
+```
 
-## Before sending a change
+Open <http://localhost:8081>. The development server uses `unrecommended-dev.db` and marks all videos in a newly added channel’s feed as unseen.
 
-Install the tools with [mise](https://mise.jdx.dev) by running `mise install`, then run `mise exec -- just check`, or `just check` if your shell activates mise. The tests use mocked responses captured from YouTube. `just check` needs Chrome for the browser tests. `go test` skips them if you don't have Chrome or you run with `-short`.
+Keep forms usable without JavaScript. See the Mark seen button in [app.js](internal/web/static/app.js).
 
-## A few things worth knowing
+For schema changes, add a migration. Leave released migrations intact.
 
-You can use the app with JavaScript turned off. If you're adding a bit of JavaScript to a form, the Mark seen button in [app.js](internal/web/static/app.js) is a good example. There's no separate frontend build.
+## Before submitting
 
-Ideally, any upgrade should work with the database someone already has. If you need to change the schema, add a migration rather than editing one that's been released.
+Run `mise exec -- just check`. Tests use recorded YouTube responses. For a quicker run without browser tests, use `go test -short ./...`.

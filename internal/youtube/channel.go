@@ -14,16 +14,12 @@ import (
 // of a YouTube channel that exists.
 var ErrNotChannel = errors.New("not a YouTube channel URL")
 
-// ChannelID returns the ID of the channel that rawURL points to. It accepts
-// youtube.com URLs with or without the scheme, such as
-// "https://www.youtube.com/@name", "youtube.com/c/name" or
-// "https://www.youtube.com/channel/UC…/videos", and a bare "@name" handle.
+// ChannelID resolves a bare @handle or a youtube.com channel URL with or
+// without a scheme. It reads IDs from /channel/ URLs without checking that
+// the channel exists. Other inputs may require a request to YouTube.
 //
-// ChannelID reads the ID from a /channel/ URL without a request and asks
-// YouTube about other URLs. It returns an error wrapping ErrNotChannel if the
-// input isn't a youtube.com URL, or YouTube doesn't know it or says it points
-// to something other than a channel. Any other error means ChannelID couldn't
-// reach YouTube or use its reply, such as a status other than 200 or 404.
+// Invalid inputs and unknown channels yield errors wrapping [ErrNotChannel].
+// Other errors indicate a failed request or an unusable response.
 func (c *Client) ChannelID(ctx context.Context, rawURL string) (string, error) {
 	u, err := parseChannelURL(rawURL)
 	if err != nil {
