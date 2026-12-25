@@ -467,11 +467,27 @@ func TestBrowserBackToAddChannel(t *testing.T) {
 
 	got := eval[[]string](b, fmt.Sprintf(`[
 		document.querySelector("nav a[href='/followed'] small").textContent,
-		document.querySelector(%q).lastElementChild.textContent,
+		document.querySelector(%q).textContent.match(/\d+ unseen/)?.[0],
 		document.querySelector("[name=url]").value,
 	]`, tile(channelID)))
 	if want := []string{"2", "2 unseen", address}; !slices.Equal(got, want) {
 		t.Errorf("after going back, the unseen followed count, the channel's tile and the form hold %q, want %q", got, want)
+	}
+}
+
+func TestBrowserBackToChannelsKeepsFocus(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+	b := newBrowser(t, srv)
+
+	b.open("/channels")
+	b.typeInto(tile(channelID), "\r")
+	b.run(chromedp.WaitVisible(chromedp.CSS(tierButton(channelID))))
+	eval[bool](b, `setTimeout(() => history.back()); true`)
+	time.Sleep(500 * time.Millisecond)
+
+	if !eval[bool](b, fmt.Sprintf(`document.activeElement.matches(%q)`, tile(channelID))) {
+		t.Error("after going back to Channels, the focus isn't on the channel that was opened")
 	}
 }
 
@@ -633,6 +649,11 @@ func TestBrowserAddChannel(t *testing.T) {
 			b.open("/channels")
 			b.click(addButton)
 			b.screenshot("form")
+
+			if !eval[bool](b, `document.activeElement.name === "url"`) {
+				t.Error("Add channel doesn't move the focus to the URL field")
+			}
+
 			b.typeInto(`input[name="url"]`, "https://www.youtube.com/@nobody")
 
 			if status := b.follow(`.add button`); status != http.StatusBadRequest {
@@ -686,17 +707,6 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 	got := eval[[]string](b, `[...document.querySelectorAll("a.open")].map(a => a.pathname.split("/").at(-1))`)
 	if !slices.Equal(got, newVideos) {
 		t.Errorf("after adding a subscribed channel, home page shows videos %q, want the feed's 3 newest %q", got, newVideos)
-	}
-}
-
-func TestBrowserAddFormHasFocus(t *testing.T) {
-	b := newBrowser(t, newServer(t, false))
-
-	b.open("/channels")
-	b.click(addButton)
-
-	if !eval[bool](b, `document.activeElement.name === "url"`) {
-		t.Error("Add channel doesn't move the focus to the URL field")
 	}
 }
 
