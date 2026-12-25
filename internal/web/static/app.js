@@ -68,7 +68,9 @@ async function save(button) {
 async function load(url, options) {
 	const response = await fetch(url, options);
 	if (!response.ok) throw new Error(response.statusText);
-	return {url: response.url, page: new DOMParser().parseFromString(await response.text(), "text/html")};
+	const page = new DOMParser().parseFromString(await response.text(), "text/html");
+	if (!page.querySelector("nav small")) throw new Error(`Unexpected page at ${response.url}`);
+	return {url: response.url, page};
 }
 
 function showCounts(page) {

@@ -4,7 +4,7 @@
 //
 // With -dev, the server uses port 8081 and a separate database.
 // With -healthcheck, the command exits with status 1 unless the local
-// server returns HTTP 200 for the home page.
+// server returns HTTP 200 for /healthz.
 package main
 
 import (
@@ -31,15 +31,15 @@ import (
 func main() {
 	dev := flag.Bool("dev", false,
 		"run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
-	healthcheck := flag.Bool("healthcheck", false, "check that the running instance answers its home page, and exit")
+	healthcheck := flag.Bool("healthcheck", false, "check that the running instance can read its database, and exit")
 
 	flag.Parse()
 
 	var err error
 	if *healthcheck {
-		url := "http://127.0.0.1:8080/"
+		url := "http://127.0.0.1:8080/healthz"
 		if *dev {
-			url = "http://127.0.0.1:8081/"
+			url = "http://127.0.0.1:8081/healthz"
 		}
 
 		err = checkHealth(url)

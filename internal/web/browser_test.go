@@ -32,12 +32,17 @@ type browser struct {
 
 func newBrowser(t *testing.T, srv *web.Server, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
+	return browserForHandler(t, srv.Handler(), extra...)
+}
+
+func browserForHandler(t *testing.T, handler http.Handler, extra ...chromedp.ExecAllocatorOption) *browser {
+	t.Helper()
 
 	if testing.Short() {
 		t.Skip("skipping browser test in short mode")
 	}
 
-	ts := httptest.NewServer(srv.Handler())
+	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
@@ -481,6 +486,28 @@ func TestBrowserMarkSeenFailure(t *testing.T) {
 
 	if !visible(b, seenButton(newestVideo)) {
 		t.Error("after a failure, the Mark seen button isn't visible")
+	}
+}
+
+func TestBrowserMarkSeenRedirectedElsewhere(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /", srv.Handler())
+	mux.Handle("POST /", http.RedirectHandler("/other", http.StatusSeeOther))
+	mux.HandleFunc("GET /other", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<!doctype html><title>Sign in</title><nav></nav>"))
+	})
+
+	b := browserForHandler(t, mux)
+	b.open("/")
+	b.click(seenButton(newestVideo))
+	b.run(chromedp.WaitVisible(chromedp.CSS(`[role="alert"]`)))
+
+	if !visible(b, seenButton(newestVideo)) {
+		t.Error("after a change that wasn't saved, the Mark seen button isn't visible")
 	}
 }
 
