@@ -1,10 +1,13 @@
 package web_test
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -650,6 +653,70 @@ func TestChannelsPage(t *testing.T) {
 			t.Errorf("the page of a failing channel doesn't show its error\n%s", body)
 		}
 	})
+}
+
+func TestHealth(t *testing.T) {
+	srv := newServer(t, false)
+
+	if resp := do(t, srv, http.MethodGet, "/healthz", nil); resp.status != http.StatusOK {
+		t.Errorf("GET /healthz = %d, want 200", resp.status)
+	}
+
+	if err := srv.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if resp := do(t, srv, http.MethodGet, "/healthz", nil); resp.status != http.StatusInternalServerError {
+		t.Errorf("GET /healthz without a working database = %d, want 500", resp.status)
+	}
+}
+
+func TestPageHeaders(t *testing.T) {
+	srv := newServer(t, false)
+
+	for _, path := range []string{"/", "/channels", "/nope"} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost:8080"+path, nil))
+
+		for name, want := range map[string]string{
+			"Cache-Control":           "private, no-cache",
+			"Content-Security-Policy": "frame-ancestors 'none'",
+		} {
+			if got := rec.Header().Get(name); got != want {
+				t.Errorf("GET %s has %s %q, want %q", path, name, got, want)
+			}
+		}
+	}
+}
+
+func TestServerErrorLog(t *testing.T) {
+	srv := newServer(t, false)
+
+	var logs bytes.Buffer
+
+	srv.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	get := func(ctx context.Context) {
+		srv.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:8080/", nil))
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	get(ctx)
+
+	if logs.Len() != 0 {
+		t.Errorf("a request that the visitor abandoned logged %q, want nothing", &logs)
+	}
+
+	if err := srv.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	get(t.Context())
+
+	if !strings.Contains(logs.String(), "request failed") {
+		t.Errorf("a failed request logged %q, want an error", &logs)
+	}
 }
 
 func TestHostCheck(t *testing.T) {

@@ -23,7 +23,8 @@ type Server struct {
 	Store    *store.Store
 	Channels *channels.Manager
 
-	// Logger records request errors. It defaults to [slog.Default].
+	// Logger records request errors, except when the visitor has gone. It
+	// defaults to [slog.Default].
 	Logger *slog.Logger
 
 	// AllowedHosts lists additional host names without ports. IP
@@ -33,8 +34,18 @@ type Server struct {
 }
 
 // Handler rejects unknown hosts with HTTP 400 and blocks state changes that
-// browsers flag as cross-origin.
+// browsers flag as cross-origin. GET /healthz returns HTTP 200 if the store can
+// be read.
 func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /static/", serveStatic)
+	mux.Handle("/", s.ownerRoutes())
+
+	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func (s *Server) ownerRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.unseen(store.Subscribed, "Subscribed"))
 	mux.HandleFunc("GET /followed", s.unseen(store.Followed, "Followed"))
@@ -48,9 +59,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
 	mux.HandleFunc("POST /channels/{id}/restore", s.restoreChannel)
-	mux.HandleFunc("GET /static/", serveStatic)
 
-	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.Store.UnseenCounts(r.Context()); err != nil {
+		s.serverError(w, r, err)
+	}
 }
 
 func (s *Server) checkHost(next http.Handler) http.Handler {
@@ -106,6 +126,9 @@ func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
-	s.logger().Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	if r.Context().Err() == nil {
+		s.logger().Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	}
+
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
