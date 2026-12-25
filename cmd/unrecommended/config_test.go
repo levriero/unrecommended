@@ -21,9 +21,8 @@ func TestLoadConfigAllowedHosts(t *testing.T) {
 		{"https://unrecommended.lan", nil, true},
 		{"*.lan", nil, true},
 	} {
-		cfg, err := loadConfig(false, func(name string) string {
-			return map[string]string{"UNRECOMMENDED_ALLOWED_HOSTS": tt.env}[name]
-		})
+		t.Setenv("UNRECOMMENDED_ALLOWED_HOSTS", tt.env)
+		cfg, err := loadConfig(false)
 		if (err != nil) != tt.wantErr || !slices.Equal(cfg.allowedHosts, tt.want) {
 			t.Errorf("with allowed hosts %q, loadConfig() = %q, %v, want %q, error %t", tt.env, cfg.allowedHosts, err, tt.want, tt.wantErr)
 		}
@@ -31,14 +30,14 @@ func TestLoadConfigAllowedHosts(t *testing.T) {
 }
 
 func TestLoadConfigDevKeepsInstancesApart(t *testing.T) {
-	none := func(string) string { return "" }
+	t.Setenv("UNRECOMMENDED_ALLOWED_HOSTS", "")
 
-	normal, err := loadConfig(false, none)
+	normal, err := loadConfig(false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	dev, err := loadConfig(true, none)
+	dev, err := loadConfig(true)
 	if err != nil {
 		t.Fatal(err)
 	}

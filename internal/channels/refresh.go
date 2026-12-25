@@ -17,9 +17,8 @@ const (
 // 48 hours until ctx is done. Both tasks run at startup. They never overlap
 // and run at most once each to catch up after a delay.
 //
-// Run records feed failures separately from errors fetching pictures or video
-// lengths, which it only logs. Cancellation leaves the current fetch
-// unrecorded.
+// Run records feed failures but only logs picture and video length errors.
+// Cancelling a fetch leaves it unrecorded.
 func (m *Manager) Run(ctx context.Context) {
 	refreshes := time.NewTicker(refreshInterval)
 	defer refreshes.Stop()
@@ -93,13 +92,9 @@ func (m *Manager) refresh(ctx context.Context) {
 
 func (m *Manager) cleanup(ctx context.Context) {
 	n, err := m.Store.Cleanup(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			m.logger().Error("cleanup", "err", err)
-		}
-
-		return
+	if err == nil {
+		m.logger().Info("cleanup: done", "deleted", n)
+	} else if ctx.Err() == nil {
+		m.logger().Error("cleanup", "err", err)
 	}
-
-	m.logger().Info("cleanup: done", "deleted", n)
 }

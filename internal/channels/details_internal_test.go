@@ -36,25 +36,17 @@ func TestUpdateDetails(t *testing.T) {
 	})
 	mux.HandleFunc("POST /player", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), `"broken"`) {
+		switch {
+		case strings.Contains(string(body), `"broken"`):
 			requests = append(requests, "broken")
-
 			w.WriteHeader(http.StatusInternalServerError)
-
-			return
-		}
-
-		if strings.Contains(string(body), `"missing"`) {
+		case strings.Contains(string(body), `"missing"`):
 			requests = append(requests, "missing")
-
 			w.Write([]byte(`{}`))
-
-			return
+		default:
+			requests = append(requests, "length")
+			w.Write([]byte(`{"videoDetails": {"lengthSeconds": "90"}}`))
 		}
-
-		requests = append(requests, "length")
-
-		w.Write([]byte(`{"videoDetails": {"lengthSeconds": "90"}}`))
 	})
 
 	srv := httptest.NewServer(mux)

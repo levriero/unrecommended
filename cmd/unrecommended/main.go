@@ -34,7 +34,7 @@ func main() {
 
 	flag.Parse()
 
-	cfg, err := loadConfig(*dev, os.Getenv)
+	cfg, err := loadConfig(*dev)
 	if err == nil {
 		if *healthcheck {
 			err = checkHealth(cfg.healthURL())

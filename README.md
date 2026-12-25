@@ -30,7 +30,7 @@ The app accepts requests for IP addresses, `localhost` and names ending in `.loc
 
 ## Health check
 
-`unrecommended -healthcheck` exits with status 1 unless the local server’s `/healthz` returns HTTP 200, which means that it can read its database.
+`unrecommended -healthcheck` checks database access via the local `/healthz` endpoint. It exits with status 1 unless it receives HTTP 200.
 
 ## Contributing
 

@@ -22,7 +22,7 @@ const (
 	defaultFeedRetryDelay = 2 * time.Second
 )
 
-// A Feed holds the channel and videos read from a feed of long-form uploads.
+// A Feed lists a channel's long-form uploads.
 type Feed struct {
 	ChannelID   string
 	ChannelName string
@@ -49,9 +49,8 @@ type atomEntry struct {
 	Published string `xml:"published"`
 }
 
-// ParseFeed reads an Atom feed, taking the channel name from the author. It
-// requires a channel ID and name, and a video ID, title and valid publication
-// time for each entry.
+// ParseFeed reads an Atom feed, using the author as the channel name.
+// It rejects incomplete entries and converts publication times to UTC.
 func ParseFeed(r io.Reader) (*Feed, error) {
 	var af atomFeed
 	if err := xml.NewDecoder(r).Decode(&af); err != nil {
@@ -110,8 +109,8 @@ func (c *Client) Feed(ctx context.Context, channelID string) (*Feed, error) {
 	if err != nil {
 		return nil, fmt.Errorf("youtube: endpoint: %w", err)
 	}
-	// The UULF prefix selects the channel's long-form uploads. YouTube doesn't
-	// document it, so it could stop working without notice.
+
+	// YouTube's undocumented UULF prefix selects long-form uploads.
 	q := u.Query()
 	q.Set("playlist_id", "UULF"+strings.TrimPrefix(channelID, "UC"))
 	u.RawQuery = q.Encode()
@@ -121,19 +120,17 @@ func (c *Client) Feed(ctx context.Context, channelID string) (*Feed, error) {
 	delay := cmp.Or(c.FeedRetryDelay, defaultFeedRetryDelay)
 
 	for attempt := 1; ; attempt++ {
-		var f *Feed
-
-		f, err = c.fetchFeed(ctx, feedURL)
-		if err == nil && f.ChannelID != channelID {
-			return nil, fmt.Errorf("youtube: fetch feed of %s: feed lists channel %s", channelID, f.ChannelID)
-		}
-
+		f, err := c.fetchFeed(ctx, feedURL)
 		if err == nil {
+			if f.ChannelID != channelID {
+				return nil, fmt.Errorf("youtube: fetch feed of %s: feed lists channel %s", channelID, f.ChannelID)
+			}
+
 			return f, nil
 		}
 
 		if attempt == attempts {
-			break
+			return nil, fmt.Errorf("youtube: fetch feed of %s: gave up after %d attempts: %w", channelID, attempts, err)
 		}
 
 		select {
@@ -142,8 +139,6 @@ func (c *Client) Feed(ctx context.Context, channelID string) (*Feed, error) {
 		case <-time.After(delay):
 		}
 	}
-
-	return nil, fmt.Errorf("youtube: fetch feed of %s: gave up after %d attempts: %w", channelID, attempts, err)
 }
 
 func (c *Client) fetchFeed(ctx context.Context, feedURL string) (*Feed, error) {

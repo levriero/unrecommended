@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/netip"
+	"os"
 	"strings"
 )
 
@@ -13,7 +14,7 @@ type config struct {
 	allowedHosts []string
 }
 
-func loadConfig(dev bool, getenv func(string) string) (config, error) {
+func loadConfig(dev bool) (config, error) {
 	cfg := config{addr: ":8080", dbPath: "unrecommended.db"}
 	if dev {
 		cfg = config{dev: true, addr: ":8081", dbPath: "unrecommended-dev.db"}
@@ -21,13 +22,13 @@ func loadConfig(dev bool, getenv func(string) string) (config, error) {
 
 	const hosts = "UNRECOMMENDED_ALLOWED_HOSTS"
 
-	for h := range strings.SplitSeq(getenv(hosts), ",") {
+	for h := range strings.SplitSeq(os.Getenv(hosts), ",") {
 		h = strings.TrimSpace(h)
 		if h == "" {
 			continue
 		}
 
-		if !isAddr(h) && strings.ContainsAny(h, ":/*") {
+		if strings.ContainsAny(h, ":/*") && !isAddr(h) {
 			return config{}, fmt.Errorf("%s: %q isn't a host name: leave out any scheme, port, path or wildcard", hosts, h)
 		}
 
