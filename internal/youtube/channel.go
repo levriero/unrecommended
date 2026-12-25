@@ -44,7 +44,7 @@ func (c *Client) ChannelID(ctx context.Context, rawURL string) (string, error) {
 	}
 
 	err = c.call(ctx, "navigation/resolve_url", request{URL: u.String()}, "endpoint.browseEndpoint.browseId", &reply)
-	if err != nil && !errors.Is(err, errNotFound) {
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return "", fmt.Errorf("youtube: channel ID of %s: %w", u, err)
 	}
 
