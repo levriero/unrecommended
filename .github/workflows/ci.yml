@@ -26,3 +26,15 @@ jobs:
       - run: just check
         env:
           CHROME_BIN: /usr/bin/google-chrome
+
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the image builds, starts and passes its health check with compose.yaml
+        run: docker compose up --detach --build --wait --wait-timeout 120
