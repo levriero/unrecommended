@@ -1,13 +1,23 @@
 {{template "head" .}}
 {{with .Content}}
-<div class="watch" data-video{{if .Seen}} data-seen{{end}}>
-	<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
-	<h2>{{.Title}}</h2>
-	<p class="meta">
-		{{.ChannelName}} · {{template "time" .Published}} ·
-		<a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube ↗</a>
-	</p>
-	{{template "mark" .}}
+<div class="watch">
+	<article data-video{{if .Seen}} data-seen{{end}}>
+		<iframe src="https://www.youtube-nocookie.com/embed/{{.ID}}" allow="picture-in-picture; fullscreen" allowfullscreen></iframe>
+		<h2>{{.Title}}</h2>
+		<p class="meta">
+			<a href="/channels/{{.ChannelID}}">{{.ChannelName}}</a> · {{template "time" .Published}} ·
+			<a href="https://www.youtube.com/watch?v={{.ID}}">Open on YouTube ↗</a>
+		</p>
+		{{template "mark" .}}
+	</article>
+	<aside>
+		<h2>Latest from {{.ChannelName}}</h2>
+		{{with .Latest}}
+			{{template "grid" .}}
+		{{else}}
+			<p class="empty">No other videos.</p>
+		{{end}}
+	</aside>
 </div>
 {{end}}
 {{template "foot"}}

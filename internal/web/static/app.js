@@ -26,7 +26,7 @@ function navigationType() {
 }
 
 async function markOpenedVideo() {
-	const button = document.querySelector(".watch .mark-seen");
+	const button = document.querySelector("article .mark-seen");
 	if (button && navigationType() === "navigate") await mark(button);
 }
 

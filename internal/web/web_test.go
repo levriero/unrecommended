@@ -345,6 +345,31 @@ func addVideos(t *testing.T, srv *web.Server, tier store.Tier, n int) []string {
 	return ids
 }
 
+var cardLink = regexp.MustCompile(`class="open" href="/watch/([^"]+)"`)
+
+func cardIDs(body string) []string {
+	var ids []string
+	for _, m := range cardLink.FindAllStringSubmatch(body, -1) {
+		ids = append(ids, m[1])
+	}
+
+	return ids
+}
+
+func TestWatchListsLatestVideos(t *testing.T) {
+	srv := newServer(t, false)
+	ids := addVideos(t, srv, store.Followed, 9)
+
+	for id, want := range map[string][]string{
+		ids[1]: {ids[0], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7]},
+		ids[8]: ids[:7],
+	} {
+		if got := cardIDs(do(t, srv, http.MethodGet, "/watch/"+id, nil).body); !slices.Equal(got, want) {
+			t.Errorf("GET /watch/%s lists %q, want the channel's 7 latest other videos %q", id, got, want)
+		}
+	}
+}
+
 func TestPages(t *testing.T) {
 	srv := newServer(t, false)
 	ids := addVideos(t, srv, store.Followed, 50)
@@ -357,7 +382,6 @@ func TestPages(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	card := regexp.MustCompile(`class="open" href="/watch/([^"]+)"`)
 	next := regexp.MustCompile(`href="([^"]+)">Next page<`)
 
 	for path, want := range map[string][]string{
@@ -370,14 +394,12 @@ func TestPages(t *testing.T) {
 		for query := ""; ; {
 			body := do(t, srv, http.MethodGet, path+query, nil).body
 
-			cards := card.FindAllStringSubmatch(body, -1)
+			cards := cardIDs(body)
 			if len(cards) > 24 {
 				t.Errorf("GET %s lists %d videos, want at most 24", path+query, len(cards))
 			}
 
-			for _, m := range cards {
-				got = append(got, m[1])
-			}
+			got = append(got, cards...)
 
 			m := next.FindStringSubmatch(body)
 			if m == nil {
