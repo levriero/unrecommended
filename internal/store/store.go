@@ -240,13 +240,14 @@ func (s *Store) Channels(ctx context.Context) ([]Channel, error) {
 	return channels, nil
 }
 
-// SetTier rejects invalid tiers and wraps [ErrNotFound] for a missing channel.
+// SetTier rejects invalid tiers and wraps [ErrNotFound] for a missing or
+// removed channel.
 func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 	if !tier.Valid() {
 		return fmt.Errorf("store: set tier of %s: invalid tier %q", id, tier)
 	}
 
-	if err := execOne(ctx, s.db, "UPDATE channel SET tier = ? WHERE id = ?", tier, id); err != nil {
+	if err := execOne(ctx, s.db, "UPDATE channel SET tier = ? WHERE id = ? AND removed_at IS NULL", tier, id); err != nil {
 		return fmt.Errorf("store: set tier of %s: %w", id, err)
 	}
 
@@ -255,9 +256,10 @@ func (s *Store) SetTier(ctx context.Context, id string, tier Tier) error {
 
 // RemoveChannel hides a channel and its videos from lists and counts.
 // [Store.RemovedChannel] and [Store.RestoreChannel] remain available until
-// [Store.Cleanup] deletes the channel.
+// [Store.Cleanup] deletes the channel. Removing it again doesn't postpone that.
 func (s *Store) RemoveChannel(ctx context.Context, id string) error {
-	if err := execOne(ctx, s.db, "UPDATE channel SET removed_at = ? WHERE id = ?", time.Now().UnixMilli(), id); err != nil {
+	err := execOne(ctx, s.db, "UPDATE channel SET removed_at = coalesce(removed_at, ?) WHERE id = ?", time.Now().UnixMilli(), id)
+	if err != nil {
 		return fmt.Errorf("store: remove channel %s: %w", id, err)
 	}
 
