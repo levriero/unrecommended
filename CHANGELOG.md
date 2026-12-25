@@ -1,9 +1,5 @@
 # Changelog
 
-## v0.11.0
-
-- Lists of videos link to the previous page as well as the next one. This replaces the link to the first page.
-
 ## v0.10.0
 
 - Before upgrading, check `UNRECOMMENDED_ALLOWED_HOSTS`. Schemes, ports, paths and wildcards now prevent startup.

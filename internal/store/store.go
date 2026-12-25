@@ -93,11 +93,9 @@ type Page struct {
 	// even if the list changes. It is empty on the last page.
 	Next string
 
-	// HasPrevious reports whether any videos in the list come before this
-	// page. Previous starts the page before this one, and is empty if that
-	// is the first page.
 	HasPrevious bool
-	Previous    string
+	// Previous is empty if the previous page is the first.
+	Previous string
 }
 
 // UnseenCounts holds how many unseen videos the channels in each tier have.
@@ -424,8 +422,7 @@ func (s *Store) UnseenCounts(ctx context.Context) (UnseenCounts, error) {
 }
 
 // Unseen lists unseen videos in tier, newest first, up to size per page. Pass
-// an empty after for the first page, and [Page.Next] or [Page.Previous] for the
-// others.
+// an empty after for the first page and [Page.Next] or [Page.Previous] for others.
 func (s *Store) Unseen(ctx context.Context, tier Tier, after string, size int) (Page, error) {
 	p, err := s.page(ctx, newestFirst, after, size, "c.tier = ? AND v.seen_at IS NULL", tier)
 	if err != nil {
