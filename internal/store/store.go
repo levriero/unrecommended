@@ -15,7 +15,7 @@ import (
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver with database/sql
 
-	"github.com/levriero/unrecommended/internal/feed"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const (
@@ -157,7 +157,7 @@ func (s *Store) Close() error {
 //
 // AddChannel rejects invalid tiers and wraps a [DuplicateChannelError] for an
 // existing channel.
-func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen int) (Channel, error) {
+func (s *Store) AddChannel(ctx context.Context, f *youtube.Feed, tier Tier, unseen int) (Channel, error) {
 	if !tier.Valid() {
 		return Channel{}, fmt.Errorf("store: add channel %s: invalid tier %q", f.ChannelID, tier)
 	}
@@ -185,7 +185,7 @@ func (s *Store) AddChannel(ctx context.Context, f *feed.Feed, tier Tier, unseen 
 			return err
 		}
 
-		videos := slices.SortedStableFunc(slices.Values(f.Videos), func(a, b feed.Video) int {
+		videos := slices.SortedStableFunc(slices.Values(f.Videos), func(a, b youtube.Video) int {
 			return b.Published.Compare(a.Published)
 		})
 		unseen = min(max(unseen, 0), len(videos))
@@ -293,7 +293,7 @@ func (s *Store) RestoreChannel(ctx context.Context, id string) error {
 // New videos are unseen unless they predate every video in the previous
 // successful feed. This keeps older uploads out of the unseen list when a
 // newer video disappears.
-func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
+func (s *Store) RecordFetch(ctx context.Context, f *youtube.Feed) error {
 	now := time.Now()
 
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -316,7 +316,7 @@ func (s *Store) RecordFetch(ctx context.Context, f *feed.Feed) error {
 			return err
 		}
 
-		var newer, older []feed.Video
+		var newer, older []youtube.Video
 
 		for _, v := range f.Videos {
 			if oldest.Valid && v.Published.UnixMilli() < oldest.V {
@@ -571,7 +571,7 @@ func scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
 	return c, nil
 }
 
-func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []feed.Video, seenAt sql.Null[int64]) error {
+func putVideos(ctx context.Context, tx *sql.Tx, channelID string, videos []youtube.Video, seenAt sql.Null[int64]) error {
 	seenBy := sql.Null[string]{V: seenByApp, Valid: seenAt.Valid}
 
 	stmt, err := tx.PrepareContext(ctx, `

@@ -19,9 +19,9 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 type browser struct {
@@ -700,7 +700,7 @@ func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
 			name = "Other " + name
 		}
 
-		f := &feed.Feed{ChannelID: fmt.Sprintf("UCfiller%014d", i), ChannelName: name}
+		f := &youtube.Feed{ChannelID: fmt.Sprintf("UCfiller%014d", i), ChannelName: name}
 		if _, err := srv.Store.AddChannel(t.Context(), f, store.Subscribed, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -762,7 +762,7 @@ func TestBrowserBackAfterRemovingChannel(t *testing.T) {
 			srv := newServer(t, false)
 			addChannel(t, srv, channelURL, store.Subscribed)
 
-			if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: otherID, ChannelName: "Other"}, store.Subscribed, 0); err != nil {
+			if _, err := srv.Store.AddChannel(t.Context(), &youtube.Feed{ChannelID: otherID, ChannelName: "Other"}, store.Subscribed, 0); err != nil {
 				t.Fatal(err)
 			}
 
@@ -913,7 +913,7 @@ func TestBrowserChannelPage(t *testing.T) {
 
 func TestBrowserChannelPageWithoutVideos(t *testing.T) {
 	srv := newServer(t, false)
-	if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: channelID, ChannelName: channelName}, store.Subscribed, 0); err != nil {
+	if _, err := srv.Store.AddChannel(t.Context(), &youtube.Feed{ChannelID: channelID, ChannelName: channelName}, store.Subscribed, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -974,7 +974,7 @@ func TestBrowserPhoneWidths(t *testing.T) {
 
 	longName := strings.Repeat("Longname", 8)
 
-	f := &feed.Feed{ChannelID: longID, ChannelName: longName, Videos: []feed.Video{{ID: longID, Title: longName}}}
+	f := &youtube.Feed{ChannelID: longID, ChannelName: longName, Videos: []youtube.Video{{ID: longID, Title: longName}}}
 	if _, err := srv.Store.AddChannel(t.Context(), f, store.Subscribed, 1); err != nil {
 		t.Fatal(err)
 	}

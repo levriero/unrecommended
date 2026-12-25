@@ -37,26 +37,19 @@ linters:
       # Each package may import only what its rule allows. The other rule covers
       # packages without one.
       rules:
-        feed:
-          list-mode: strict
-          files: ["**/internal/feed/*.go"]
-          allow:
-            - $gostd
-            - github.com/levriero/unrecommended/internal/feed$
         youtube:
           list-mode: strict
           files: ["**/internal/youtube/*.go"]
           allow:
             - $gostd
             - github.com/levriero/unrecommended/internal/youtube$
-            - github.com/levriero/unrecommended/internal/feed$
         store:
           list-mode: strict
           files: ["**/internal/store/*.go"]
           allow:
             - $gostd
             - github.com/levriero/unrecommended/internal/store$
-            - github.com/levriero/unrecommended/internal/feed$
+            - github.com/levriero/unrecommended/internal/youtube$
             - modernc.org/sqlite$
         details:
           list-mode: strict
@@ -64,7 +57,6 @@ linters:
           allow:
             - $gostd
             - github.com/levriero/unrecommended/internal/details$
-            - github.com/levriero/unrecommended/internal/feed$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
         refresh:
@@ -74,7 +66,6 @@ linters:
             - $gostd
             - github.com/levriero/unrecommended/internal/refresh$
             - github.com/levriero/unrecommended/internal/details$
-            - github.com/levriero/unrecommended/internal/feed$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
         web:
@@ -84,7 +75,6 @@ linters:
             - $gostd
             - github.com/levriero/unrecommended/internal/web$
             - github.com/levriero/unrecommended/internal/details$
-            - github.com/levriero/unrecommended/internal/feed$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
         web-tests:
@@ -94,7 +84,6 @@ linters:
             - $gostd
             - github.com/levriero/unrecommended/internal/web$
             - github.com/levriero/unrecommended/internal/details$
-            - github.com/levriero/unrecommended/internal/feed$
             - github.com/levriero/unrecommended/internal/store$
             - github.com/levriero/unrecommended/internal/youtube$
             - github.com/chromedp
@@ -109,7 +98,6 @@ linters:
           files:
             - $all
             - "!**/cmd/**/*.go"
-            - "!**/internal/feed/*.go"
             - "!**/internal/youtube/*.go"
             - "!**/internal/store/*.go"
             - "!**/internal/details/*.go"

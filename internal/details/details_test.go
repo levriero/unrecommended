@@ -11,17 +11,16 @@ import (
 	"time"
 
 	"github.com/levriero/unrecommended/internal/details"
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const channelID = "UCaaaaaaaaaaaaaaaaaaaaaa"
 
-func newFeed(ids ...string) *feed.Feed {
-	f := &feed.Feed{ChannelID: channelID, ChannelName: "A"}
+func newFeed(ids ...string) *youtube.Feed {
+	f := &youtube.Feed{ChannelID: channelID, ChannelName: "A"}
 	for i, id := range ids {
-		f.Videos = append(f.Videos, feed.Video{ID: id, Title: id, Published: time.Now().Add(-time.Duration(i) * time.Hour)})
+		f.Videos = append(f.Videos, youtube.Video{ID: id, Title: id, Published: time.Now().Add(-time.Duration(i) * time.Hour)})
 	}
 
 	return f

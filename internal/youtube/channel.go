@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-
-	"github.com/levriero/unrecommended/internal/feed"
 )
 
 // ErrNotChannel is the error that ChannelID wraps when its input isn't the URL
@@ -28,7 +26,7 @@ func (c *Client) ChannelID(ctx context.Context, rawURL string) (string, error) {
 
 	if rest, ok := strings.CutPrefix(u.Path, "/channel/"); ok {
 		id, _, _ := strings.Cut(rest, "/")
-		if !feed.ValidChannelID(id) {
+		if !validChannelID(id) {
 			return "", fmt.Errorf("youtube: %q: %w", rawURL, ErrNotChannel)
 		}
 
@@ -50,7 +48,7 @@ func (c *Client) ChannelID(ctx context.Context, rawURL string) (string, error) {
 
 	// YouTube resolves a video URL to a watchEndpoint, which has no browseId.
 	id := reply.Endpoint.Browse.ID
-	if !feed.ValidChannelID(id) {
+	if !validChannelID(id) {
 		return "", fmt.Errorf("youtube: channel ID of %s: %w", u, ErrNotChannel)
 	}
 

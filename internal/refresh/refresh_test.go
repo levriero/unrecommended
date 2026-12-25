@@ -15,7 +15,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/refresh"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/youtube"
@@ -33,7 +32,7 @@ const (
 func serveFeeds(t *testing.T) (string, *requestCounts) {
 	t.Helper()
 
-	uploads, err := os.ReadFile("../feed/testdata/uploads.xml")
+	uploads, err := os.ReadFile("../youtube/testdata/uploads.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,17 +99,17 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 		}
 	})
 
-	uploads, err := os.ReadFile("../feed/testdata/uploads.xml")
+	uploads, err := os.ReadFile("../youtube/testdata/uploads.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	f, err := feed.Parse(bytes.NewReader(uploads))
+	f, err := youtube.ParseFeed(bytes.NewReader(uploads))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	f.Videos[0] = feed.Video{ID: goneVideo, Title: "Gone", Published: f.Videos[0].Published}
+	f.Videos[0] = youtube.Video{ID: goneVideo, Title: "Gone", Published: f.Videos[0].Published}
 	if _, err := s.AddChannel(t.Context(), f, store.Subscribed, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +120,7 @@ func setup(t *testing.T, endpoint string) (*store.Store, *refresh.Refresher) {
 
 	return s, &refresh.Refresher{
 		Store:   s,
-		Feeds:   &feed.Client{HTTPClient: client, Endpoint: endpoint, Attempts: 1},
-		YouTube: &youtube.Client{HTTPClient: client, Endpoint: endpoint + "/api"},
+		YouTube: &youtube.Client{HTTPClient: client, Endpoint: endpoint + "/api", FeedEndpoint: endpoint, FeedAttempts: 1},
 	}
 }
 
@@ -146,7 +144,7 @@ func TestRunRecordsFetches(t *testing.T) {
 	endpoint, _ := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
 		s, r := setup(t, endpoint)
-		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "Bad"}, store.Followed, 0); err != nil {
+		if _, err := s.AddChannel(t.Context(), &youtube.Feed{ChannelID: badChannel, ChannelName: "Bad"}, store.Followed, 0); err != nil {
 			t.Fatal(err)
 		}
 
@@ -217,7 +215,7 @@ func TestRunFetchesDetailsAfterFeeds(t *testing.T) {
 	endpoint, counts := serveFeeds(t)
 	synctest.Test(t, func(t *testing.T) {
 		s, r := setup(t, endpoint)
-		if _, err := s.AddChannel(t.Context(), &feed.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
+		if _, err := s.AddChannel(t.Context(), &youtube.Feed{ChannelID: badChannel, ChannelName: "A"}, store.Followed, 0); err != nil {
 			t.Fatal(err)
 		}
 
