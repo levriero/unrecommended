@@ -707,6 +707,25 @@ func TestBrowserAddChannelShowsWhereItWent(t *testing.T) {
 	}
 }
 
+func TestBrowserChannelsTableKeepsWordsWhole(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+
+	fetchErr := errors.New(`feed: Get "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF_BzFbxG2za3bp5NRRRXJSw": connection refused`)
+	if err := srv.Store.RecordFetchError(t.Context(), channelID, fetchErr); err != nil {
+		t.Fatal(err)
+	}
+
+	b := newBrowser(t, srv)
+	b.resize(768, 900)
+	b.open("/channels")
+	b.screenshot("error")
+
+	if got := eval[int](b, `(r => (r.selectNodeContents(document.querySelector("td.tier")), r.getClientRects().length))(document.createRange())`); got != 1 {
+		t.Errorf("the tier in the Channels table is split over %d lines", got)
+	}
+}
+
 func inView(b *browser, el string) bool {
 	b.t.Helper()
 	return eval[bool](b, fmt.Sprintf(`(r => r.top >= 0 && r.bottom <= innerHeight)(%s.getBoundingClientRect())`, el))
