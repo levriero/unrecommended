@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -35,16 +34,13 @@ func main() {
 
 	flag.Parse()
 
-	var err error
-	if *healthcheck {
-		url := "http://127.0.0.1:8080/healthz"
-		if *dev {
-			url = "http://127.0.0.1:8081/healthz"
+	cfg, err := loadConfig(*dev)
+	if err == nil {
+		if *healthcheck {
+			err = checkHealth(cfg.healthURL())
+		} else {
+			err = run(cfg)
 		}
-
-		err = checkHealth(url)
-	} else {
-		err = run(*dev)
 	}
 
 	if err != nil {
@@ -75,16 +71,11 @@ func checkHealth(url string) error {
 	return nil
 }
 
-func run(dev bool) error {
+func run(cfg config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	addr, dbPath := ":8080", "unrecommended.db"
-	if dev {
-		addr, dbPath = ":8081", "unrecommended-dev.db"
-	}
-
-	st, err := store.Open(ctx, dbPath)
+	st, err := store.Open(ctx, cfg.dbPath)
 	if err != nil {
 		return err
 	}
@@ -94,17 +85,9 @@ func run(dev bool) error {
 		}
 	}()
 
-	manager := &channels.Manager{Store: st, YouTube: &youtube.Client{}, AllUnseen: dev}
+	manager := &channels.Manager{Store: st, YouTube: &youtube.Client{}, AllUnseen: cfg.dev}
 
-	var allowedHosts []string
-
-	for h := range strings.SplitSeq(os.Getenv("UNRECOMMENDED_ALLOWED_HOSTS"), ",") {
-		if h = strings.TrimSpace(h); h != "" {
-			allowedHosts = append(allowedHosts, h)
-		}
-	}
-
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.addr)
 	if err != nil {
 		return err
 	}
@@ -118,7 +101,7 @@ func run(dev bool) error {
 		Handler: (&web.Server{
 			Store:        st,
 			Channels:     manager,
-			AllowedHosts: allowedHosts,
+			AllowedHosts: cfg.allowedHosts,
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -132,7 +115,7 @@ func run(dev bool) error {
 			slog.Error("shutting down HTTP server", "err", err)
 		}
 	})
-	slog.Info("listening", "addr", ln.Addr().String(), "db", dbPath, "allowed_hosts", allowedHosts, "dev", dev)
+	slog.Info("listening", "addr", ln.Addr().String(), "db", cfg.dbPath, "allowed_hosts", cfg.allowedHosts, "dev", cfg.dev)
 
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		stop()

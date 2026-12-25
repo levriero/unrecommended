@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.0
+
+- Before upgrading, check `UNRECOMMENDED_ALLOWED_HOSTS`. Schemes, ports, paths and wildcards now prevent startup.
+- A missing YouTube video no longer stops the app fetching lengths for older videos.
+- An old tab can no longer move a removed channel or postpone deletion by removing it again.
+- With JavaScript enabled, the app warns you if saving a change redirects you outside the app, for example to a sign-in page.
+- The health check now uses `/healthz`.
+- Other sites can't show the app in a frame.
+
 ## v0.9.0
 
 - Moving or removing a channel shows a message with an Undo button. Remove no longer asks you to confirm.
