@@ -20,6 +20,9 @@
 }
 
 body {
+	display: flex;
+	flex-direction: column;
+	min-height: 100svh;
 	margin: 0;
 	background: var(--bg);
 	color: var(--text);
@@ -32,7 +35,8 @@ main {
 }
 
 main {
-	padding-bottom: 6rem;
+	flex: 1;
+	padding-bottom: 2rem;
 	overflow-wrap: anywhere;
 }
 
@@ -554,19 +558,18 @@ button svg {
 }
 
 .toasts {
-	position: fixed;
+	position: sticky;
 	bottom: 1.5rem;
-	left: 50%;
-	translate: -50%;
 	display: grid;
 	justify-items: center;
 	gap: .5rem;
-	width: max-content;
-	max-width: calc(100vw - 2rem);
+	margin: 0 1rem 1.5rem;
+	pointer-events: none;
 	overflow-wrap: anywhere;
 }
 
 .toast {
+	pointer-events: auto;
 	margin: 0;
 	padding: .75rem 1rem;
 	border-radius: 8px;
@@ -575,6 +578,10 @@ button svg {
 
 	&:empty {
 		display: none;
+	}
+
+	:focus-visible {
+		outline-color: var(--bg);
 	}
 
 	a {

@@ -21,7 +21,7 @@ window.addEventListener("pageshow", (event) => {
 	if (!event.persisted && navigationType() !== "back_forward") return;
 
 	// Reloading would clear an address typed into the form.
-	if (document.querySelector(".add")) load(location.href).then(showChannels).catch(() => {});
+	if (document.querySelector(".add")) load(location.href, {cache: "no-cache"}).then(({page}) => showChannels(page)).catch(() => {});
 	else location.reload();
 });
 
@@ -35,23 +35,23 @@ async function markOpenedVideo() {
 }
 
 async function mark(button) {
-	const page = await save(button);
-	if (!page) return;
+	const saved = await save(button);
+	if (!saved) return;
 
 	const video = button.closest("[data-video]");
 	const focused = button === document.activeElement;
 	const seen = button.matches(".mark-seen");
 	video.toggleAttribute("data-seen", seen);
 	if (focused) video.querySelector(seen ? ".mark-unseen" : ".mark-seen").focus({preventScroll: true});
-	showCounts(page);
+	showCounts(saved.page);
 }
 
 async function changeChannel(button) {
-	const page = await save(button);
-	if (!page) return;
+	const saved = await save(button);
+	if (!saved) return;
 
-	showChannels(page);
-	document.querySelector(".toasts").replaceWith(page.querySelector(".toasts"));
+	history.replaceState(null, "", saved.url);
+	showChannels(saved.page);
 	document.querySelector(".toast[role='status']")?.focus({preventScroll: true});
 }
 
@@ -68,7 +68,7 @@ async function save(button) {
 async function load(url, options) {
 	const response = await fetch(url, options);
 	if (!response.ok) throw new Error(response.statusText);
-	return new DOMParser().parseFromString(await response.text(), "text/html");
+	return {url: response.url, page: new DOMParser().parseFromString(await response.text(), "text/html")};
 }
 
 function showCounts(page) {
@@ -81,6 +81,6 @@ function showCounts(page) {
 function showChannels(page) {
 	showCounts(page);
 	const focused = document.activeElement.closest(".channels a")?.getAttribute("href");
-	document.querySelector(".channels").replaceWith(page.querySelector(".channels"));
+	for (const part of [".channels", ".toasts"]) document.querySelector(part).replaceWith(page.querySelector(part));
 	if (focused) document.querySelector(`.channels a[href="${focused}"]`)?.focus({preventScroll: true});
 }

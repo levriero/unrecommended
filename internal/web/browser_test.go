@@ -30,7 +30,7 @@ type browser struct {
 	url string
 }
 
-func newBrowser(t *testing.T, srv *web.Server) *browser {
+func newBrowser(t *testing.T, srv *web.Server, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
 
 	if testing.Short() {
@@ -45,6 +45,8 @@ func newBrowser(t *testing.T, srv *web.Server) *browser {
 		chromedp.Flag("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"),
 		chromedp.Flag("no-proxy-server", true),
 	)
+	opts = append(opts, extra...)
+
 	if path := os.Getenv("CHROME_BIN"); path != "" {
 		opts = append(opts, chromedp.ExecPath(path))
 	}
@@ -742,6 +744,56 @@ func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
 	}
 }
 
+func TestBrowserBackAfterRemovingChannel(t *testing.T) {
+	for name, opts := range map[string][]chromedp.ExecAllocatorOption{
+		"page kept in memory": nil,
+		"page loaded again":   {chromedp.Flag("disable-features", "BackForwardCache")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const otherID = "UCother"
+
+			srv := newServer(t, false)
+			addChannel(t, srv, channelURL, store.Subscribed)
+
+			if _, err := srv.Store.AddChannel(t.Context(), &feed.Feed{ChannelID: otherID, ChannelName: "Other"}, store.Subscribed, 0); err != nil {
+				t.Fatal(err)
+			}
+
+			b := newBrowser(t, srv, opts...)
+
+			b.open("/channels")
+			b.click(optionsButton(channelID))
+			b.click(removeButton(channelID))
+			b.run(chromedp.WaitVisible(chromedp.CSS(undoButton)))
+
+			// chromedp can't find or click nodes in a page Chrome kept in memory.
+			do := func(js string) {
+				eval[bool](b, "setTimeout(() => "+js+"); true")
+				time.Sleep(500 * time.Millisecond)
+			}
+
+			for _, removed := range []bool{true, false} {
+				do(fmt.Sprintf(`document.querySelector(%q).click()`, tile(otherID)))
+
+				if got := eval[string](b, "location.pathname"); got != "/channels/"+otherID {
+					t.Fatalf("after opening the other channel, page is %q", got)
+				}
+
+				do("history.back()")
+
+				got := eval[[]bool](b, fmt.Sprintf(`[%q, %q].map(sel => !!document.querySelector(sel))`, tile(channelID), undoButton))
+				if want := []bool{!removed, removed}; !slices.Equal(got, want) {
+					t.Errorf("after going back with the channel removed: %t, Channels lists it and offers Undo: %t, want %t", removed, got, want)
+				}
+
+				if removed {
+					do(fmt.Sprintf(`document.querySelector(%q).click()`, undoButton))
+				}
+			}
+		})
+	}
+}
+
 func TestBrowserUndoFailure(t *testing.T) {
 	srv := newServer(t, false)
 	addChannel(t, srv, channelURL, store.Subscribed)
@@ -801,6 +853,11 @@ func TestBrowserMoveAndRemoveFromChannelPage(t *testing.T) {
 	b.open(page)
 	b.followTo(tierButton(channelID), changed(page, "moved"))
 	b.screenshot("moved")
+
+	if !eval[bool](b, `document.activeElement.matches('[role="status"]')`) {
+		t.Error("after moving a channel from its own page, the focus isn't on the message")
+	}
+
 	checkTier(t, srv, channelID, store.Followed)
 	b.followTo(undoButton, changed(page, "moved"))
 	checkTier(t, srv, channelID, store.Subscribed)
@@ -929,12 +986,17 @@ func TestBrowserPhoneWidths(t *testing.T) {
 			{"/watch/" + longID, "watch-long-name"},
 			{"/channels/" + channelID, "channel"},
 			{"/channels/" + longID, "channel-long-name"},
+			{"/channels/" + channelID + "?change=moved&channel=" + longID, "message"},
 		} {
 			b.open(tt.path)
 			b.screenshot(fmt.Sprintf("%d-%s", size.width, tt.name))
 
 			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
 				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, size.width)
+			}
+
+			if eval[bool](b, `scrollTo(0, document.documentElement.scrollHeight), document.querySelector(".toasts").getBoundingClientRect().top < document.querySelector("main").getBoundingClientRect().bottom - 1`) {
+				t.Errorf("at the end of %s at %d pixels wide, the message covers the page", tt.path, size.width)
 			}
 
 			small := eval[[]string](b, `[...document.querySelectorAll("nav a, button")]

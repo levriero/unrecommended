@@ -13,8 +13,8 @@ import (
 // Store.VideosWithoutLength lists for it, stopping at the first error. If c has
 // a picture and every video has a length, Update sends no requests.
 //
-// Update returns an error wrapping store.ErrNotFound if the channel or a video
-// was removed in the meantime.
+// Update returns an error wrapping store.ErrNotFound if the store no longer has
+// the channel or a video.
 func Update(ctx context.Context, s *store.Store, yt *youtube.Client, c store.Channel) error {
 	videos, err := s.VideosWithoutLength(ctx, c.ID)
 	if err != nil {

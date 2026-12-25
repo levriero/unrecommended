@@ -100,7 +100,7 @@ func (r *Refresher) refresh(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err != nil {
 			r.logger().Error("refresh: recording fetch", "channel", c.ID, "err", err)
 		}
 	}
