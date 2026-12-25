@@ -1,18 +1,23 @@
-{{define "main" -}}
+{{template "head" .}}
 {{with .Content}}
-<header class="who">
-	{{template "picture" picture .Channel.Picture .Channel.Name 80}}
-	<div>
-		<h1>{{.Channel.Name}}</h1>
-		<p>{{tier .Channel.Tier}} · Checked {{template "time" .Channel.LastSuccess}}</p>
-	</div>
-	<div class="actions">
-		{{template "channel-actions" channelActions .Channel $.Path}}
-	</div>
-</header>
+<h2 class="who">
+	{{with .Channel.Picture}}
+		<img class="picture" src="{{.}}" width="48" height="48" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+	{{end}}
+	{{.Channel.Name}}
+</h2>
+<p class="meta">
+	{{.Channel.Tier}} · refreshed {{template "time" .Channel.LastSuccess}} ·
+	<a href="https://www.youtube.com/channel/{{.Channel.ID}}">Open on YouTube ↗</a>
+</p>
 {{with .Channel.LastError}}
-	<p class="failing"><strong>Not updating since {{template "time" $.Content.Channel.FailingSince}}.</strong> {{.}}</p>
+	<p class="failing">{{.}} (failing since {{template "time" $.Content.Channel.FailingSince}})</p>
 {{end}}
-{{template "videos" .List}}
+{{if .Videos}}
+	{{template "grid" .Videos}}
+{{else}}
+	<p class="empty">{{if .After}}No more videos.{{else}}No videos yet.{{end}}</p>
 {{end}}
+{{template "pages" .}}
 {{end}}
+{{template "foot"}}

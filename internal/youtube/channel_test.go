@@ -1,4 +1,4 @@
-package channelurl_test
+package youtube_test
 
 import (
 	"encoding/json"
@@ -10,12 +10,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/levriero/unrecommended/internal/channelurl"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 const bashbunni = "UC9H0HzpKf5JlazkADWnW1Jw"
 
-func serve(t *testing.T, status int, name string) (*channelurl.Resolver, *atomic.Pointer[string]) {
+func serve(t *testing.T, status int, name string) (*youtube.Client, *atomic.Pointer[string]) {
 	t.Helper()
 
 	b, err := os.ReadFile("testdata/" + name)
@@ -45,10 +45,10 @@ func serve(t *testing.T, status int, name string) (*channelurl.Resolver, *atomic
 	}))
 	t.Cleanup(srv.Close)
 
-	return &channelurl.Resolver{Endpoint: srv.URL}, &gotURL
+	return &youtube.Client{Endpoint: srv.URL}, &gotURL
 }
 
-func TestResolve(t *testing.T) {
+func TestChannelID(t *testing.T) {
 	tests := []struct {
 		in, wantSent string
 	}{
@@ -61,21 +61,21 @@ func TestResolve(t *testing.T) {
 		{"https://www.youtube.com:443/@bashbunni", "https://www.youtube.com/@bashbunni"},
 	}
 	for _, tt := range tests {
-		r, gotURL := serve(t, http.StatusOK, "channel.json")
+		c, gotURL := serve(t, http.StatusOK, "channel.json")
 
-		id, err := r.Resolve(t.Context(), tt.in)
+		id, err := c.ChannelID(t.Context(), tt.in)
 		if err != nil || id != bashbunni {
-			t.Errorf("Resolve(%q) = %q, %v, want %q", tt.in, id, err, bashbunni)
+			t.Errorf("ChannelID(%q) = %q, %v, want %q", tt.in, id, err, bashbunni)
 		}
 
 		if got := gotURL.Load(); got == nil || *got != tt.wantSent {
-			t.Errorf("Resolve(%q) asked YouTube to resolve %v, want %q", tt.in, got, tt.wantSent)
+			t.Errorf("ChannelID(%q) asked YouTube to resolve %v, want %q", tt.in, got, tt.wantSent)
 		}
 	}
 }
 
-func TestResolveChannelURLWithoutRequest(t *testing.T) {
-	r, gotURL := serve(t, http.StatusOK, "channel.json")
+func TestChannelIDFromURLWithoutRequest(t *testing.T) {
+	c, gotURL := serve(t, http.StatusOK, "channel.json")
 
 	const id = "UC_BzFbxG2za3bp5NRRRXJSw"
 	for _, in := range []string{
@@ -83,17 +83,17 @@ func TestResolveChannelURLWithoutRequest(t *testing.T) {
 		"https://www.youtube.com/channel/" + id + "/videos",
 		"www.youtube.com/channel/" + id,
 	} {
-		if got, err := r.Resolve(t.Context(), in); err != nil || got != id {
-			t.Errorf("Resolve(%q) = %q, %v, want %q", in, got, err, id)
+		if got, err := c.ChannelID(t.Context(), in); err != nil || got != id {
+			t.Errorf("ChannelID(%q) = %q, %v, want %q", in, got, err, id)
 		}
 	}
 
 	if gotURL.Load() != nil {
-		t.Error("Resolve() sent a request for a /channel/ URL")
+		t.Error("ChannelID() sent a request for a /channel/ URL")
 	}
 }
 
-func TestResolveNotChannel(t *testing.T) {
+func TestChannelIDNotChannel(t *testing.T) {
 	tests := []struct {
 		name   string
 		in     string
@@ -108,19 +108,19 @@ func TestResolveNotChannel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, _ := serve(t, tt.status, tt.file)
-			if id, err := r.Resolve(t.Context(), tt.in); !errors.Is(err, channelurl.ErrNotChannel) {
-				t.Errorf("Resolve(%q) = %q, %v, want ErrNotChannel", tt.in, id, err)
+			c, _ := serve(t, tt.status, tt.file)
+			if id, err := c.ChannelID(t.Context(), tt.in); !errors.Is(err, youtube.ErrNotChannel) {
+				t.Errorf("ChannelID(%q) = %q, %v, want ErrNotChannel", tt.in, id, err)
 			}
 		})
 	}
 }
 
-func TestResolveServerError(t *testing.T) {
-	r, _ := serve(t, http.StatusInternalServerError, "notfound.json")
+func TestChannelIDServerError(t *testing.T) {
+	c, _ := serve(t, http.StatusInternalServerError, "notfound.json")
 
-	_, err := r.Resolve(t.Context(), "https://www.youtube.com/@bashbunni")
-	if err == nil || errors.Is(err, channelurl.ErrNotChannel) {
-		t.Errorf("Resolve() error = %v, want an error other than ErrNotChannel", err)
+	_, err := c.ChannelID(t.Context(), "https://www.youtube.com/@bashbunni")
+	if err == nil || errors.Is(err, youtube.ErrNotChannel) {
+		t.Errorf("ChannelID() error = %v, want an error other than ErrNotChannel", err)
 	}
 }

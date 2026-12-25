@@ -38,39 +38,50 @@ linters:
         feed:
           files: ["**/internal/feed/*.go"]
           deny:
-            - pkg: github.com/levriero/unrecommended/internal/channelurl
+            - pkg: github.com/levriero/unrecommended/internal/youtube
               desc: feed imports no other internal package
             - pkg: github.com/levriero/unrecommended/internal/store
+              desc: feed imports no other internal package
+            - pkg: github.com/levriero/unrecommended/internal/details
               desc: feed imports no other internal package
             - pkg: github.com/levriero/unrecommended/internal/refresh
               desc: feed imports no other internal package
             - pkg: github.com/levriero/unrecommended/internal/web
               desc: feed imports no other internal package
-        channelurl:
-          files: ["**/internal/channelurl/*.go"]
+        youtube:
+          files: ["**/internal/youtube/*.go"]
           deny:
             - pkg: github.com/levriero/unrecommended/internal/store
-              desc: channelurl imports only feed
+              desc: youtube imports only feed
+            - pkg: github.com/levriero/unrecommended/internal/details
+              desc: youtube imports only feed
             - pkg: github.com/levriero/unrecommended/internal/refresh
-              desc: channelurl imports only feed
+              desc: youtube imports only feed
             - pkg: github.com/levriero/unrecommended/internal/web
-              desc: channelurl imports only feed
+              desc: youtube imports only feed
         store:
           files: ["**/internal/store/*.go"]
           deny:
-            - pkg: github.com/levriero/unrecommended/internal/channelurl
+            - pkg: github.com/levriero/unrecommended/internal/youtube
+              desc: store imports only feed
+            - pkg: github.com/levriero/unrecommended/internal/details
               desc: store imports only feed
             - pkg: github.com/levriero/unrecommended/internal/refresh
               desc: store imports only feed
             - pkg: github.com/levriero/unrecommended/internal/web
               desc: store imports only feed
+        details:
+          files: ["**/internal/details/*.go"]
+          deny:
+            - pkg: github.com/levriero/unrecommended/internal/refresh
+              desc: details imports only feed, store and youtube
+            - pkg: github.com/levriero/unrecommended/internal/web
+              desc: details imports only feed, store and youtube
         refresh:
           files: ["**/internal/refresh/*.go"]
           deny:
-            - pkg: github.com/levriero/unrecommended/internal/channelurl
-              desc: refresh imports only feed and store
             - pkg: github.com/levriero/unrecommended/internal/web
-              desc: refresh imports only feed and store
+              desc: refresh doesn't import web
         web:
           files: ["**/internal/web/*.go"]
           deny:
