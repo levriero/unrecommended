@@ -13,10 +13,8 @@ import (
 // Update refreshes the channel picture and fills in missing video lengths for
 // the latest feed. It skips YouTube requests if both are complete.
 //
-// Update skips videos that YouTube doesn't have and wraps
-// [youtube.ErrNotFound] for them once the rest are done. It stops at any other
-// error, wrapping [store.ErrNotFound] if the channel or a video has
-// disappeared from the store.
+// Update reports missing videos together as [youtube.ErrNotFound] errors
+// after processing the feed. Other errors stop the update immediately.
 func Update(ctx context.Context, s *store.Store, yt *youtube.Client, c store.Channel) error {
 	videos, err := s.VideosWithoutLength(ctx, c.ID)
 	if err != nil {
@@ -36,12 +34,12 @@ func Update(ctx context.Context, s *store.Store, yt *youtube.Client, c store.Cha
 		return err
 	}
 
-	var missing error
+	var missing []error
 
 	for _, v := range videos {
 		length, err := yt.VideoLength(ctx, v.ID)
 		if errors.Is(err, youtube.ErrNotFound) {
-			missing = errors.Join(missing, err)
+			missing = append(missing, err)
 			continue
 		}
 
@@ -54,5 +52,5 @@ func Update(ctx context.Context, s *store.Store, yt *youtube.Client, c store.Cha
 		}
 	}
 
-	return missing
+	return errors.Join(missing...)
 }
