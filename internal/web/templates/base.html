@@ -32,9 +32,32 @@
 
 {{define "foot" -}}
 </main>
-<p class="toast" role="alert"></p>
+<div class="toasts">
+	<p class="toast" role="alert"></p>
+	{{with .Notice}}
+		<div class="toast" role="status" tabindex="-1">{{template "notice" .}}</div>
+	{{end}}
+</div>
 </body>
 </html>
+{{end}}
+
+{{define "notice" -}}
+{{if eq .Change "added"}}
+	Added <a href="/channels/{{.ID}}">{{.Name}}</a> to {{template "tier" .Tier}}.
+{{else if eq .Change "moved"}}
+	Moved <a href="/channels/{{.ID}}">{{.Name}}</a> to {{template "tier" .Tier}}.
+	<form method="post">
+		<button formaction="/channels/{{.ID}}/tier" name="tier" value="{{if eq .Tier "subscribed"}}followed{{else}}subscribed{{end}}">Undo</button>
+	</form>
+{{else if eq .Change "removed"}}
+	Removed {{.Name}}.
+	<form method="post">
+		<button formaction="/channels/{{.ID}}/restore">Undo</button>
+	</form>
+{{else}}
+	Restored <a href="/channels/{{.ID}}">{{.Name}}</a>.
+{{end}}
 {{end}}
 
 {{define "grid" -}}
@@ -94,9 +117,11 @@
 	{{else}}
 		<button formaction="/channels/{{.ID}}/tier" name="tier" value="subscribed">Move to Subscribed</button>
 	{{end}}
-	<button class="danger" formaction="/channels/{{.ID}}/remove" onclick="return confirm('Remove {{.Name}} and its videos?')">Remove</button>
+	<button class="danger" formaction="/channels/{{.ID}}/remove">Remove</button>
 </form>
 {{end}}
+
+{{define "tier"}}{{if eq . "subscribed"}}Subscribed{{else}}Followed{{end}}{{end}}
 
 {{define "time" -}}
 <time datetime="{{.Format "2006-01-02"}}" title="{{.Format "2 January 2006"}}">{{ago .}}</time>

@@ -32,7 +32,7 @@ main {
 }
 
 main {
-	padding-bottom: 2rem;
+	padding-bottom: 6rem;
 	overflow-wrap: anywhere;
 }
 
@@ -227,21 +227,10 @@ button svg {
 	color: var(--danger);
 }
 
-.error,
-.notice {
+.error {
 	background: #5c1d1d;
 	padding: .5rem 1rem;
 	border-radius: 6px;
-}
-
-.notice {
-	background: var(--highlight);
-	box-shadow: inset 3px 0 var(--accent);
-
-	a {
-		text-decoration: underline;
-		text-underline-offset: .2em;
-	}
 }
 
 .grid {
@@ -560,13 +549,20 @@ button svg {
 	}
 }
 
-.toast {
+.toasts {
 	position: fixed;
 	bottom: 1.5rem;
 	left: 50%;
 	translate: -50%;
+	display: grid;
+	justify-items: center;
+	gap: .5rem;
 	width: max-content;
 	max-width: calc(100vw - 2rem);
+	overflow-wrap: anywhere;
+}
+
+.toast {
 	margin: 0;
 	padding: .75rem 1rem;
 	border-radius: 8px;
@@ -575,6 +571,16 @@ button svg {
 
 	&:empty {
 		display: none;
+	}
+
+	a {
+		text-decoration: underline;
+		text-underline-offset: .2em;
+	}
+
+	form {
+		display: inline-block;
+		margin-left: .5rem;
 	}
 }
 

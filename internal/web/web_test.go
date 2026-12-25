@@ -138,11 +138,15 @@ func addChannel(t *testing.T, srv *web.Server, rawURL string, tier store.Tier) r
 	return do(t, srv, http.MethodPost, "/channels", url.Values{"url": {rawURL}, "tier": {string(tier)}})
 }
 
+func changed(page, change string) string {
+	return page + "?change=" + change + "&channel=" + channelID
+}
+
 func TestAddChannel(t *testing.T) {
 	srv := newServer(t, false)
 
 	resp := addChannel(t, srv, channelURL, store.Subscribed)
-	if want := "/channels?added=" + channelID; resp.status != http.StatusSeeOther || resp.location != want {
+	if want := changed("/channels", "added"); resp.status != http.StatusSeeOther || resp.location != want {
 		t.Fatalf("POST /channels = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
 	}
 
@@ -426,6 +430,22 @@ func TestPages(t *testing.T) {
 	}
 }
 
+func TestSetTierKeepsPlaceInList(t *testing.T) {
+	srv := newServer(t, false)
+	addChannel(t, srv, channelURL, store.Subscribed)
+
+	page := "http://localhost:8080/channels/" + channelID
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, page+"/tier?tier=followed", nil)
+	req.Header.Set("Referer", page+"?after=1.a&change=restored&channel=other")
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if got, want := rec.Header().Get("Location"), page+"?after=1.a&change=moved&channel="+channelID; got != want {
+		t.Errorf("POST tier from a later page of a channel's videos redirects to %q, want %q", got, want)
+	}
+}
+
 func setTier(t *testing.T, srv *web.Server, id string, tier store.Tier) response {
 	t.Helper()
 	return do(t, srv, http.MethodPost, "/channels/"+id+"/tier", url.Values{"tier": {string(tier)}})
@@ -451,8 +471,8 @@ func TestSetTier(t *testing.T) {
 	}
 
 	resp := setTier(t, srv, channelID, store.Followed)
-	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
-		t.Fatalf("POST tier = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	if want := changed("/channels", "moved"); resp.status != http.StatusSeeOther || resp.location != want {
+		t.Fatalf("POST tier = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
 	}
 
 	if got := channelTier(t, srv, channelID); got != store.Followed {
@@ -485,7 +505,7 @@ func TestSetTierRejectsInvalidTier(t *testing.T) {
 	}
 }
 
-func TestRemoveChannel(t *testing.T) {
+func TestRemoveAndRestoreChannel(t *testing.T) {
 	srv := newServer(t, true)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
@@ -494,8 +514,8 @@ func TestRemoveChannel(t *testing.T) {
 	}
 
 	resp := do(t, srv, http.MethodPost, "/channels/"+channelID+"/remove", url.Values{})
-	if resp.status != http.StatusSeeOther || resp.location != "/channels" {
-		t.Fatalf("POST remove = %d to %q, want 303 to /channels\n%s", resp.status, resp.location, resp.body)
+	if want := changed("/channels", "removed"); resp.status != http.StatusSeeOther || resp.location != want {
+		t.Fatalf("POST remove = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
 	}
 
 	if resp := do(t, srv, http.MethodGet, "/channels", nil); strings.Contains(resp.body, channelName) {
@@ -509,6 +529,19 @@ func TestRemoveChannel(t *testing.T) {
 	if resp := do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil); resp.status != http.StatusNotFound {
 		t.Errorf("GET /watch/%s after its channel was removed = %d, want 404", newestVideo, resp.status)
 	}
+
+	resp = do(t, srv, http.MethodPost, "/channels/"+channelID+"/restore", url.Values{})
+	if want := changed("/channels", "restored"); resp.status != http.StatusSeeOther || resp.location != want {
+		t.Fatalf("POST restore = %d to %q, want 303 to %q\n%s", resp.status, resp.location, want, resp.body)
+	}
+
+	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
+		t.Errorf("GET / doesn't list %s after its channel was restored", newestVideo)
+	}
+
+	if resp := do(t, srv, http.MethodGet, changed("/channels", "removed"), nil); strings.Contains(resp.body, "/restore") {
+		t.Error("GET /channels offers to restore a channel that isn't removed")
+	}
 }
 
 func TestNotFound(t *testing.T) {
@@ -519,6 +552,7 @@ func TestNotFound(t *testing.T) {
 		{http.MethodPost, "/videos/nope/unseen"},
 		{http.MethodPost, "/channels/UCnope/tier"},
 		{http.MethodPost, "/channels/UCnope/remove"},
+		{http.MethodPost, "/channels/UCnope/restore"},
 		{http.MethodGet, "/channels/UCnope"},
 		{http.MethodGet, "/nope"},
 		{http.MethodGet, "/history?after=nope"},

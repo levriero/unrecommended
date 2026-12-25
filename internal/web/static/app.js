@@ -1,15 +1,19 @@
 // Each change waits for the one before it, so the last click decides the
-// video's state, even if it was made before the page finished loading.
+// result, even if it was made before the page finished loading.
 let saving = new Promise((resolve) => {
 	document.addEventListener("DOMContentLoaded", resolve);
 }).then(markOpenedVideo);
 
 document.addEventListener("submit", (event) => {
 	const button = event.submitter;
-	if (!button?.closest("[data-video]")) return;
+
+	let change;
+	if (button?.closest("[data-video]")) change = mark;
+	else if (button?.matches("[formaction]") && document.querySelector(".channels")) change = changeChannel;
+	else return;
 
 	event.preventDefault();
-	saving = saving.then(() => mark(button));
+	saving = saving.then(() => change(button));
 });
 
 // Browsers can go back to a page as it was left, without asking the server.
@@ -31,21 +35,34 @@ async function markOpenedVideo() {
 }
 
 async function mark(button) {
+	const page = await save(button);
+	if (!page) return;
+
 	const video = button.closest("[data-video]");
-	const error = document.querySelector(".toast");
-	error.textContent = "";
-
-	const page = await load(button.formAction, {method: "POST"}).catch(() => null);
-	if (!page) {
-		error.textContent = "Couldn’t update the video. Try again.";
-		return;
-	}
-
 	const focused = button === document.activeElement;
 	const seen = button.matches(".mark-seen");
 	video.toggleAttribute("data-seen", seen);
 	if (focused) video.querySelector(seen ? ".mark-unseen" : ".mark-seen").focus({preventScroll: true});
 	showCounts(page);
+}
+
+async function changeChannel(button) {
+	const page = await save(button);
+	if (!page) return;
+
+	showChannels(page);
+	document.querySelector(".toasts").replaceWith(page.querySelector(".toasts"));
+	document.querySelector(".toast[role='status']")?.focus({preventScroll: true});
+}
+
+async function save(button) {
+	const error = document.querySelector(".toast[role='alert']");
+	error.textContent = "";
+
+	const body = new URLSearchParams(new FormData(button.form, button));
+	return load(button.formAction, {method: "POST", body}).catch(() => {
+		error.textContent = "Couldn’t save the change. Try again.";
+	});
 }
 
 async function load(url, options) {

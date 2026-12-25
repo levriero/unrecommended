@@ -2,7 +2,8 @@
 // Watch page for each video that also lists its channel's latest videos, a
 // History page of the videos marked seen, a Channels page for adding, moving
 // and removing channels, and a page for each channel that shows its stored
-// videos and can move or remove it.
+// videos and can move or remove it. Moving or removing a channel shows a
+// message that can undo it.
 //
 // Every page works without JavaScript, but opening a Watch page marks its video
 // seen only with JavaScript on.
@@ -101,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /channels/{id}", s.channel)
 	mux.HandleFunc("POST /channels/{id}/tier", s.setTier)
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
+	mux.HandleFunc("POST /channels/{id}/restore", s.restoreChannel)
 	mux.HandleFunc("GET /static/", serveStatic)
 
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
@@ -182,7 +184,14 @@ func safeHost(host string) bool {
 type view struct {
 	Title, Path string
 	Unseen      store.UnseenCounts
+	Notice      *notice
 	Content     any
+}
+
+type notice struct {
+	store.Channel
+
+	Change string
 }
 
 type videoList struct {
@@ -283,14 +292,13 @@ type channelsPage struct {
 	Checked              time.Time
 	Failing              int
 
-	Added *store.Channel
 	Error string
 	URL   string
 	Tier  store.Tier
 }
 
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
-	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed}, r.FormValue("added"))
+	s.renderChannels(w, r, http.StatusOK, channelsPage{Tier: store.Subscribed})
 }
 
 func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
@@ -301,7 +309,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 
 	fail := func(status int, msg string) {
 		page.Error = msg
-		s.renderChannels(w, r, status, page, "")
+		s.renderChannels(w, r, status, page)
 	}
 	if !page.Tier.Valid() {
 		fail(http.StatusBadRequest, "Choose Subscribed or Followed.")
@@ -359,7 +367,7 @@ func (s *Server) addChannel(w http.ResponseWriter, r *http.Request) {
 		s.logger().Warn("adding channel: updating details", "channel", c.ID, "name", c.Name, "err", err)
 	}
 
-	http.Redirect(w, r, "/channels?added="+url.QueryEscape(c.ID), http.StatusSeeOther)
+	http.Redirect(w, r, changeURL("/channels", "added", c.ID), http.StatusSeeOther)
 }
 
 func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
@@ -371,14 +379,59 @@ func (s *Server) setTier(w http.ResponseWriter, r *http.Request) {
 
 	s.update(w, r, func(ctx context.Context, id string) error {
 		return s.Store.SetTier(ctx, id, tier)
-	}, cmp.Or(r.Referer(), "/channels"))
+	}, changeURL(cmp.Or(r.Referer(), "/channels"), "moved", r.PathValue("id")))
 }
 
 func (s *Server) removeChannel(w http.ResponseWriter, r *http.Request) {
-	s.update(w, r, s.Store.RemoveChannel, "/channels")
+	s.update(w, r, s.Store.RemoveChannel, changeURL("/channels", "removed", r.PathValue("id")))
 }
 
-func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage, added string) {
+func (s *Server) restoreChannel(w http.ResponseWriter, r *http.Request) {
+	s.update(w, r, s.Store.RestoreChannel, changeURL("/channels", "restored", r.PathValue("id")))
+}
+
+func changeURL(page, change, channelID string) string {
+	u, err := url.Parse(page)
+	if err != nil {
+		return "/channels"
+	}
+
+	q := u.Query()
+	q.Set("change", change)
+	q.Set("channel", channelID)
+	u.RawQuery = q.Encode()
+
+	return u.String()
+}
+
+func (s *Server) notice(r *http.Request) (*notice, error) {
+	q := r.URL.Query()
+	change := q.Get("change")
+
+	var find func(context.Context, string) (store.Channel, error)
+
+	switch change {
+	case "added", "moved", "restored":
+		find = s.Store.Channel
+	case "removed":
+		find = s.Store.RemovedChannel
+	default:
+		return nil, nil
+	}
+
+	c, err := find(r.Context(), q.Get("channel"))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &notice{c, change}, nil
+}
+
+func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status int, page channelsPage) {
 	channels, err := s.Store.Channels(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
@@ -397,10 +450,6 @@ func (s *Server) renderChannels(w http.ResponseWriter, r *http.Request, status i
 		} else if page.Checked.IsZero() || c.LastSuccess.Before(page.Checked) {
 			page.Checked = c.LastSuccess
 		}
-
-		if c.ID == added {
-			page.Added = &c
-		}
 	}
 
 	s.render(w, r, status, "channels.html", view{Title: "Channels", Path: "/channels", Content: page})
@@ -410,6 +459,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	var err error
 
 	v.Unseen, err = s.Store.UnseenCounts(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	v.Notice, err = s.notice(r)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
