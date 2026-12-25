@@ -27,12 +27,12 @@ func (m *Manager) updateDetails(ctx context.Context, c store.Channel) error {
 		return err
 	}
 
-	var missing error
+	var missing []error
 
 	for _, v := range videos {
 		length, err := m.YouTube.VideoLength(ctx, v.ID)
 		if errors.Is(err, youtube.ErrNotFound) {
-			missing = errors.Join(missing, err)
+			missing = append(missing, err)
 			continue
 		}
 
@@ -45,5 +45,5 @@ func (m *Manager) updateDetails(ctx context.Context, c store.Channel) error {
 		}
 	}
 
-	return missing
+	return errors.Join(missing...)
 }

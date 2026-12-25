@@ -26,8 +26,7 @@ var webClient = json.RawMessage(`{"client": {"clientName": "WEB", "clientVersion
 
 var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
-// ErrNotFound is the error that VideoLength and ChannelPicture wrap when YouTube
-// doesn't have the video or picture.
+// ErrNotFound indicates a missing video or channel picture.
 var ErrNotFound = errors.New("not found")
 
 // A Client reads feeds and calls the API. The zero value is ready to use. Only

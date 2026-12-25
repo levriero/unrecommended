@@ -23,8 +23,7 @@ type Server struct {
 	Store    *store.Store
 	Channels *channels.Manager
 
-	// Logger records request errors, except when the visitor has gone. It
-	// defaults to [slog.Default].
+	// Logger defaults to [slog.Default]. Cancelled requests are not logged.
 	Logger *slog.Logger
 
 	// AllowedHosts lists additional host names without ports. IP

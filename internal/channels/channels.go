@@ -1,5 +1,4 @@
-// Package channels adds YouTube channels to the store and keeps them up to
-// date.
+// Package channels adds and refreshes YouTube channels.
 package channels
 
 import (
@@ -14,8 +13,7 @@ import (
 
 const unseenOnAdd = 3
 
-// ErrNotChannel identifies input that isn't a channel URL or @handle, or that
-// YouTube can't resolve to a channel. Use [errors.Is] to check for it.
+// ErrNotChannel indicates an invalid or unrecognised channel URL or @handle.
 var ErrNotChannel = youtube.ErrNotChannel
 
 // A FetchError reports a failed request to YouTube or an unusable response.
@@ -33,18 +31,15 @@ type Manager struct {
 	Store   *store.Store
 	YouTube *youtube.Client
 
-	// Logger records errors and refresh and cleanup summaries. It
-	// defaults to [slog.Default].
+	// Logger defaults to [slog.Default].
 	Logger *slog.Logger
 
-	// AllUnseen makes all of a newly added channel's videos unseen, instead
-	// of only its 3 most recent.
+	// AllUnseen marks all videos in a new feed unseen, not just the latest three.
 	AllUnseen bool
 }
 
-// Add stores the channel at rawURL, which is a YouTube channel URL or @handle,
-// with the videos in its feed. It only logs errors fetching the picture or
-// video lengths, which [Manager.Run] tries again.
+// Add accepts a channel URL or @handle and stores the channel and its feed.
+// Add logs picture and video length errors. [Manager.Run] retries those requests.
 //
 // Add wraps [ErrNotChannel], a [store.DuplicateChannelError] if the channel was
 // already added, or a [FetchError] if YouTube fails or has no feed for it.
