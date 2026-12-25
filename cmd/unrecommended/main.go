@@ -9,8 +9,7 @@
 //
 // The -dev flag runs a development instance alongside the normal one: it
 // serves on port 8081, keeps its state in unrecommended-dev.db, and leaves
-// unseen every video already in a new channel's feed that could appear on the
-// home page.
+// unseen every video already in a new channel's feed.
 //
 // The -healthcheck flag requests the home page of the instance running on this
 // machine and exits with status 1 if it does not answer 200 OK.
@@ -36,11 +35,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/levriero/unrecommended/internal/channelurl"
 	"github.com/levriero/unrecommended/internal/feed"
 	"github.com/levriero/unrecommended/internal/refresh"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
+	"github.com/levriero/unrecommended/internal/youtube"
 )
 
 func main() {
@@ -110,6 +109,7 @@ func run(dev bool) error {
 	}()
 
 	feeds := &feed.Client{}
+	yt := &youtube.Client{}
 
 	var allowedHosts []string
 
@@ -127,13 +127,13 @@ func run(dev bool) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
-	wg.Go(func() { (&refresh.Refresher{Store: st, Feeds: feeds}).Run(ctx) })
+	wg.Go(func() { (&refresh.Refresher{Store: st, Feeds: feeds, YouTube: yt}).Run(ctx) })
 
 	srv := &http.Server{
 		Handler: (&web.Server{
 			Store:        st,
 			Feeds:        feeds,
-			Resolver:     &channelurl.Resolver{},
+			YouTube:      yt,
 			AllowedHosts: allowedHosts,
 			Dev:          dev,
 		}).Handler(),

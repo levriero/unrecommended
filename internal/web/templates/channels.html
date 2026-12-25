@@ -1,58 +1,77 @@
-{{define "main" -}}
+{{template "head" .}}
 {{with .Content}}
-<header class="head">
-	<div>
-		<h1>Channels</h1>
-		{{if or .Failing (not .Checked.IsZero)}}
-			<p>
-				{{- if not .Checked.IsZero}}Checked {{template "time" .Checked}}{{if .Failing}} · {{end}}{{end}}
-				{{- if .Failing}}<span class="failing">{{.Failing}} not updating</span>{{end -}}
-			</p>
-		{{end}}
-	</div>
-	{{if not .Form.Error}}
-		<button class="btn" type="button" popovertarget="add">{{template "icon-add"}}Add channel</button>
+<div class="heading">
+	<h2>Channels</h2>
+	{{if not .Error}}
+		<button popovertarget="add">Add channel</button>
 	{{end}}
-	<form class="add" id="add" method="post" action="/channels"{{if not .Form.Error}} popover{{end}}>
-		{{with .Form.Error}}<p class="error" role="alert" id="add-error">{{.}}</p>{{end}}
-		<label for="url">Channel address</label>
-		<input id="url" name="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/@name" value="{{.Form.URL}}" required autofocus{{if .Form.Error}} aria-invalid="true" aria-describedby="add-error"{{end}}>
-		<fieldset>
-			<legend>Add to</legend>
-			<label><input type="radio" name="tier" value="subscribed"{{if ne .Form.Tier "followed"}} checked{{end}}>Subscribed</label>
-			<label><input type="radio" name="tier" value="followed"{{if eq .Form.Tier "followed"}} checked{{end}}>Followed</label>
-		</fieldset>
-		<button class="btn solid">Add channel</button>
-	</form>
-</header>
-{{range .Sections}}
-	<section>
-		<h2>{{tier .Tier}} <small>{{len .Channels}}</small></h2>
-		{{if .Channels}}
-			<ul class="tiles">
-				{{range .Channels}}
-					<li>
-						<a href="/channels/{{.ID}}">
-							{{template "picture" picture .Picture .Name 88}}
-							<span class="name">{{.Name}}</span>
-							{{if .LastError}}
-								<span class="failing">Not updating</span>
-							{{end}}
-							{{if .Unseen}}
-								<span>{{.Unseen}} unseen</span>
-							{{end}}
-						</a>
-						<button class="more" type="button" popovertarget="options-{{.ID}}" aria-label="Options for {{.Name}}">{{template "icon-more"}}</button>
-						<div class="menu" id="options-{{.ID}}" popover>
-							{{template "channel-actions" channelActions . $.Path}}
-						</div>
-					</li>
-				{{end}}
-			</ul>
-		{{else}}
-			<p class="none">No channels here yet.</p>
-		{{end}}
-	</section>
+</div>
+{{with .Added}}
+	<p class="notice" role="status">
+		Added <a href="/channels/{{.ID}}">{{.Name}}</a> to
+		{{if eq .Tier "subscribed"}}
+			Subscribed
+		{{- else}}
+			Followed
+		{{- end}}.
+	</p>
 {{end}}
+<form class="add" id="add" method="post" action="/channels"{{if not .Error}} popover{{end}}>
+	{{with .Error}}
+		<p class="error" role="alert">{{.}}</p>
+	{{end}}
+	<input class="url" name="url" aria-label="Channel URL" placeholder="https://www.youtube.com/@name" value="{{.URL}}" required autofocus>
+	<span class="tiers">
+		<label><input type="radio" name="tier" value="subscribed"{{if eq .Tier "subscribed"}} checked{{end}}> Subscribed</label>
+		<label><input type="radio" name="tier" value="followed"{{if eq .Tier "followed"}} checked{{end}}> Followed</label>
+	</span>
+	<button class="primary">Add</button>
+</form>
+<div class="channels">
+	{{if not .Checked.IsZero}}
+		<p class="meta">Checked {{template "time" .Checked}}</p>
+	{{end}}
+	{{with .Failing}}
+		<p class="failing">{{.}} not updating</p>
+	{{end}}
+	<h3>Subscribed <small>{{len .Subscribed}}</small></h3>
+	{{template "tiles" .Subscribed}}
+	<h3>Followed <small>{{len .Followed}}</small></h3>
+	{{template "tiles" .Followed}}
+</div>
+{{end}}
+{{template "foot"}}
+
+{{define "tiles" -}}
+{{if .}}
+	<ul class="tiles">
+		{{range .}}
+			<li>
+				<a class="open" href="/channels/{{.ID}}">
+					{{if .Picture}}
+						<img class="picture" src="{{.Picture}}" width="88" height="88" alt="" loading="lazy" crossorigin="anonymous" referrerpolicy="no-referrer">
+					{{else}}
+						<span class="picture"></span>
+					{{end}}
+					<span class="name">{{.Name}}</span>
+					{{if .LastError}}
+						<span class="failing">Not updating</span>
+					{{end}}
+					{{with .Unseen}}
+						<span>{{.}} unseen</span>
+					{{end}}
+				</a>
+				<button class="more" popovertarget="options-{{.ID}}" title="Options" aria-label="Options for {{.Name}}">
+					<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6h0M12 12h0M12 18h0"/></svg>
+				</button>
+				<div class="options" id="options-{{.ID}}" popover>
+					{{template "channel-actions" .}}
+					<a href="https://www.youtube.com/channel/{{.ID}}">Open on YouTube ↗</a>
+				</div>
+			</li>
+		{{end}}
+	</ul>
+{{else}}
+	<p class="empty">No channels yet.</p>
 {{end}}
 {{end}}

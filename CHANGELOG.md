@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.8.0
+
+- The Channels page shows channels as tiles, grouped into Subscribed and Followed. Each tile shows how many videos are unseen and whether the channel has stopped updating.
+- Moving and removing a channel are in the menu on its tile, and on the channel's own page.
+- The top of the Channels page shows when channels were last checked and how many aren't updating. The error itself is on the channel's page.
+
+## v0.7.0
+
+- The Watch page lists up to seven of the channel's latest videos, beside a smaller player on wide windows and below the player on others. The channel's name links to its page.
+- Channel names and titles that are one long word no longer make a page scroll sideways on a phone.
+
+## v0.6.0
+
+- The app has a new look, with its own font, Roboto. The menu stays at the top while you scroll, and lists have one to four columns depending on the width of the window.
+- Mark seen and Mark unseen are icons on video cards. The icon is filled in once you've seen the video.
+- Dates between 14 and 60 days old are shown in weeks. Hover over a date to see it in full.
+
+## v0.5.0
+
+- Subscribed and followed videos have separate pages, with 24 videos per page. The menu shows how many unseen videos each has.
+- Recently seen is now History, and keeps every video you watch or mark as seen instead of deleting it after 48 hours, so the database grows over time. Its address is `/history` instead of `/seen`.
+- A channel's page also shows 24 videos at a time.
+
+## v0.4.0
+
+- Videos from followed channels stay on the home page until you've seen them, instead of disappearing 15 days after they were published.
+- Adding a followed channel shows its three newest videos, however old they are.
+- Every video has a button to mark it seen or unseen. With JavaScript on, the page doesn't reload, and a video you mark seen on the home page is dimmed, then gone the next time you load the page.
+- Videos are ordinary links, so you can open them in a new tab. Opening one marks it as seen if JavaScript is on.
+- Seen videos no longer reappear when you go back to a page.
+- The database is upgraded the first time this version starts, and earlier versions can't open it afterwards. The upgrade marks followed videos older than 15 days as seen, so they don't all come back at once. To be able to go back, stop the app and copy its database before you upgrade.
+
+## v0.2.0
+
+- Videos show their length and their channel's picture. The picture is on the channel's page too.
+- The database is upgraded the first time this version starts, and earlier versions can't open it afterwards. To be able to go back, stop the app and copy its database before you upgrade.
+
 ## v0.1.3
 
 - Older videos no longer appear as new when a channel deletes or hides a recent one.
