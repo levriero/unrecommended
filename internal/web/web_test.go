@@ -398,18 +398,25 @@ func TestPages(t *testing.T) {
 	}
 
 	next := regexp.MustCompile(`href="([^"]+)">Next page<`)
+	previous := regexp.MustCompile(`href="([^"]+)">Previous page<`)
 
 	for path, want := range map[string][]string{
 		"/followed":              ids[:25],
 		"/history":               ids[25:],
 		"/channels/" + channelID: ids,
 	} {
-		var got []string
+		var (
+			got   []string
+			pages [][]string
+			body  string
+		)
 
 		for query := ""; ; {
-			body := do(t, srv, http.MethodGet, path+query, nil).body
+			body = do(t, srv, http.MethodGet, path+query, nil).body
 
 			cards := cardIDs(body)
+			pages = append(pages, cards)
+
 			if len(cards) > 24 {
 				t.Errorf("GET %s lists %d videos, want at most 24", path+query, len(cards))
 			}
@@ -422,6 +429,22 @@ func TestPages(t *testing.T) {
 			}
 
 			query = html.UnescapeString(m[1])
+		}
+
+		for i, want := range slices.Backward(pages[:len(pages)-1]) {
+			m := previous.FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("page %d of %s has no link to the previous page\n%s", i+2, path, body)
+			}
+
+			body = do(t, srv, http.MethodGet, path+html.UnescapeString(m[1]), nil).body
+			if got := cardIDs(body); !slices.Equal(got, want) {
+				t.Errorf("going back to page %d of %s lists %q, want %q", i+1, path, got, want)
+			}
+		}
+
+		if previous.MatchString(body) {
+			t.Errorf("the first page of %s links to a previous page", path)
 		}
 
 		if body := do(t, srv, http.MethodGet, path+"?after=0.", nil).body; !strings.Contains(body, "No more videos.") {

@@ -92,6 +92,10 @@ type Page struct {
 	// Next starts the following page after the last video on this page,
 	// even if the list changes. It is empty on the last page.
 	Next string
+
+	HasPrevious bool
+	// Previous is empty if the previous page is the first.
+	Previous string
 }
 
 // UnseenCounts holds how many unseen videos the channels in each tier have.
@@ -418,7 +422,7 @@ func (s *Store) UnseenCounts(ctx context.Context) (UnseenCounts, error) {
 }
 
 // Unseen lists unseen videos in tier, newest first, up to size per page. Pass
-// an empty after for the first page and [Page.Next] for subsequent pages.
+// an empty after for the first page and [Page.Next] or [Page.Previous] for others.
 func (s *Store) Unseen(ctx context.Context, tier Tier, after string, size int) (Page, error) {
 	p, err := s.page(ctx, newestFirst, after, size, "c.tier = ? AND v.seen_at IS NULL", tier)
 	if err != nil {
@@ -605,29 +609,53 @@ var (
 )
 
 func (s *Store) page(ctx context.Context, by order, after string, size int, where string, args ...any) (Page, error) {
-	at, id, err := parseNext(after)
+	at, id, err := parsePosition(after)
 	if err != nil {
 		return Page{}, err
 	}
 
+	args = append(args, at, id, size+1)
+
 	videos, err := s.videos(ctx,
-		"WHERE "+where+" AND ("+by.column+", v.id) < (?, ?) ORDER BY "+by.column+" DESC, v.id DESC LIMIT ?",
-		append(args, at, id, size+1)...)
-	if err != nil || len(videos) <= size {
-		return Page{Videos: videos}, err
+		"WHERE "+where+" AND ("+by.column+", v.id) < (?, ?) ORDER BY "+by.column+" DESC, v.id DESC LIMIT ?", args...)
+	if err != nil {
+		return Page{}, err
 	}
 
-	last := videos[size-1]
+	p := Page{Videos: videos}
+	if len(videos) > size {
+		p.Videos = videos[:size]
+		p.Next = by.position(videos[size-1])
+	}
 
-	return Page{Videos: videos[:size], Next: fmt.Sprintf("%d.%s", by.time(last).UnixMilli(), last.ID)}, nil
+	if after == "" {
+		return p, nil
+	}
+
+	earlier, err := s.videos(ctx,
+		"WHERE "+where+" AND ("+by.column+", v.id) >= (?, ?) ORDER BY "+by.column+", v.id LIMIT ?", args...)
+	if err != nil {
+		return Page{}, err
+	}
+
+	p.HasPrevious = len(earlier) > 0
+	if len(earlier) > size {
+		p.Previous = by.position(earlier[size])
+	}
+
+	return p, nil
 }
 
-func parseNext(next string) (at int64, id string, err error) {
-	if next == "" {
+func (o order) position(v Video) string {
+	return fmt.Sprintf("%d.%s", o.time(v).UnixMilli(), v.ID)
+}
+
+func parsePosition(position string) (at int64, id string, err error) {
+	if position == "" {
 		return math.MaxInt64, "", nil
 	}
 
-	ms, id, _ := strings.Cut(next, ".")
+	ms, id, _ := strings.Cut(position, ".")
 
 	at, err = strconv.ParseInt(ms, 10, 64)
 	if err != nil {

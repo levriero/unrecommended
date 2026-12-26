@@ -671,6 +671,52 @@ func TestPagesDoNotSkipOrRepeatVideos(t *testing.T) {
 	})
 }
 
+func TestPreviousPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t)
+		addChannel(t, s, newFeed(chanA, "A"), store.Subscribed)
+		recordFetch(t, s, newFeed(chanA, "A",
+			video("v1", day), video("v4", 2*day), video("v3", 2*day), video("v2", 2*day), video("v5", 3*day), video("v6", 4*day)))
+
+		check := func(after string, hasPrevious bool, want ...string) store.Page {
+			t.Helper()
+
+			p, err := s.Unseen(t.Context(), store.Subscribed, after, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := ids(p.Videos); !slices.Equal(got, want) || p.HasPrevious != hasPrevious {
+				t.Errorf("page after %q lists %q with HasPrevious %t, want %q with %t", after, got, p.HasPrevious, want, hasPrevious)
+			}
+
+			return p
+		}
+
+		second := check("", false, "v1", "v4").Next
+		third := check(second, true, "v3", "v2").Next
+
+		check(check(third, true, "v5", "v6").Previous, true, "v3", "v2")
+
+		markSeen(t, s, "v3")
+		check(check(third, true, "v5", "v6").Previous, true, "v4", "v2")
+
+		markSeen(t, s, "v5")
+		markSeen(t, s, "v6")
+		check(check(third, true).Previous, true, "v4", "v2")
+
+		markSeen(t, s, "v1")
+
+		if p := check(third, true); p.Previous != "" {
+			t.Errorf("with one page of earlier videos left, Previous = %q, want the first page", p.Previous)
+		}
+
+		markSeen(t, s, "v2")
+		markSeen(t, s, "v4")
+		check(third, false)
+	})
+}
+
 func TestMarkSeenAndUnseen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
