@@ -38,6 +38,19 @@ var migrations = []string{
 		AND channel_id IN (SELECT id FROM channel WHERE tier = 'followed');`,
 
 	`ALTER TABLE channel ADD COLUMN removed_at INTEGER;`,
+
+	`CREATE TABLE sign_in (
+		id              INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+		password_hash   TEXT,
+		setup_code_hash BLOB
+	) STRICT;
+
+	INSERT INTO sign_in (id) VALUES (1);
+
+	CREATE TABLE session (
+		token_hash BLOB NOT NULL PRIMARY KEY,
+		expires_at INTEGER NOT NULL
+	) STRICT;`,
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

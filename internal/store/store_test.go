@@ -195,7 +195,7 @@ func TestOpenRejectsNewerSchema(t *testing.T) {
 func TestOpenUpgradesReleasedSchemas(t *testing.T) {
 	fresh := filepath.Join(t.TempDir(), "fresh.db")
 	openAndClose(t, fresh)
-	want, _ := describe(t, fresh)
+	want, initial := describe(t, fresh)
 
 	fixtures, err := filepath.Glob(filepath.Join("testdata", "schema", "*.sql"))
 	if err != nil || len(fixtures) == 0 {
@@ -218,8 +218,10 @@ func TestOpenUpgradesReleasedSchemas(t *testing.T) {
 				t.Errorf("upgraded schema =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 			}
 
-			if !maps.Equal(after, before) {
-				t.Errorf("row counts after upgrade = %v, want %v", after, before)
+			wantRows := maps.Clone(initial)
+			maps.Copy(wantRows, before)
+			if !maps.Equal(after, wantRows) {
+				t.Errorf("row counts after upgrade = %v, want %v", after, wantRows)
 			}
 		})
 	}
