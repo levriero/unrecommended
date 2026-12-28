@@ -147,22 +147,6 @@ func TestSessionExpires(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := openStore(t)
 		setPassword(t, s, "hash")
-		used, unused := createSession(t, s, "hash"), createSession(t, s, "hash")
-
-		time.Sleep(89 * day)
-		checkSession(t, s, "after 89 days", used, true)
-		time.Sleep(day)
-		checkSession(t, s, "after 90 unused days", unused, false)
-		checkSession(t, s, "a day after its last use", used, true)
-		time.Sleep(90 * day)
-		checkSession(t, s, "90 days after its last use", used, false)
-	})
-}
-
-func TestSessionRecordsUseDaily(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := openStore(t)
-		setPassword(t, s, "hash")
 		sameDay, nextDay := createSession(t, s, "hash"), createSession(t, s, "hash")
 
 		time.Sleep(23 * time.Hour)
@@ -172,6 +156,8 @@ func TestSessionRecordsUseDaily(t *testing.T) {
 		time.Sleep(89 * day)
 		checkSession(t, s, "90 days after sign-in, with a use on the first day", sameDay, false)
 		checkSession(t, s, "89 days after a recorded use", nextDay, true)
+		time.Sleep(90 * day)
+		checkSession(t, s, "90 days after its last use", nextDay, false)
 	})
 }
 
