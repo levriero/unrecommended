@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Subscribed, Followed, History and channel pages, Previous page replaces First page so you can go back one page at a time.
+
 ## v0.10.0
 
 - Before upgrading, check `UNRECOMMENDED_ALLOWED_HOSTS`. Schemes, ports, paths and wildcards now prevent startup.

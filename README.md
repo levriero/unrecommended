@@ -32,10 +32,6 @@ The app accepts requests for IP addresses, `localhost` and names ending in `.loc
 
 `unrecommended -healthcheck` checks database access via the local `/healthz` endpoint. It exits with status 1 unless it receives HTTP 200.
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing.
-
 ## Licence
 
 [GNU General Public License, version 3](LICENSE)
