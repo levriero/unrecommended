@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Before upgrading, stop the app and back up the database. The app upgrades it on first start, after which earlier versions can't open it.
 - `-dev` is gone. To reuse its port and database, set `UNRECOMMENDED_ADDR=:8081` and `UNRECOMMENDED_DB=unrecommended-dev.db`. Only the three newest videos in a new channel start unseen.
 - On Subscribed, Followed, History and channel pages, Previous page replaces First page so you can go back one page at a time.
 

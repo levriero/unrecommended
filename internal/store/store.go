@@ -1,5 +1,6 @@
-// Package store keeps channels and videos in SQLite. It returns times in UTC
-// with millisecond precision. Failed operations leave the database unchanged.
+// Package store keeps channels, videos and sign-in details in SQLite. It returns
+// times in UTC with millisecond precision. Failed operations leave the database
+// unchanged.
 package store
 
 import (
@@ -25,8 +26,7 @@ const (
 	seenByApp  = "app"
 )
 
-// ErrNotFound identifies a missing channel, video or page. Use [errors.Is] to
-// check for it.
+// ErrNotFound indicates a missing record. Check it with [errors.Is].
 var ErrNotFound = errors.New("not found")
 
 // A Tier decides which list shows a channel's unseen videos.
@@ -476,10 +476,10 @@ func (s *Store) MarkUnseen(ctx context.Context, id string) error {
 	return nil
 }
 
-// Cleanup deletes channels removed more than 48 hours ago and their videos.
-// It also deletes videos absent from the latest successful feed that the
-// store automatically marked seen more than 48 hours ago. The count includes
-// only this second group.
+// Cleanup deletes and counts videos absent from the latest successful feed
+// that the store automatically marked seen more than 48 hours ago.
+// It also deletes expired sessions and channels removed more than 48 hours
+// ago, including their videos, without counting them.
 func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 	cutoff := time.Now().Add(-retention).UnixMilli()
 
@@ -487,6 +487,10 @@ func (s *Store) Cleanup(ctx context.Context) (int64, error) {
 
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM channel WHERE removed_at < ?", cutoff); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, "DELETE FROM session WHERE expires_at <= ?", time.Now().UnixMilli()); err != nil {
 			return err
 		}
 
