@@ -144,6 +144,10 @@ nav {
 		background: var(--surface);
 		color: var(--text);
 	}
+
+	form {
+		margin-left: auto;
+	}
 }
 
 button,
@@ -179,9 +183,14 @@ button,
 	&.danger:hover {
 		color: var(--danger);
 	}
+
+	&[hidden] {
+		display: none;
+	}
 }
 
 .card button,
+nav button,
 .more {
 	justify-content: center;
 	width: 2.25rem;
@@ -349,6 +358,81 @@ button svg {
 	}
 }
 
+.url,
+.sign-in input {
+	font: inherit;
+	font-size: 1rem;
+	padding: .45rem .7rem;
+	color: var(--text);
+	background: var(--bg);
+	border: 1px solid var(--muted);
+	border-radius: 6px;
+}
+
+.sign-in {
+	width: min(26rem, 100%);
+	margin-inline: auto;
+	padding: 10vh 1rem 2rem;
+
+	.brand {
+		margin: 0;
+		color: var(--muted);
+		font-size: 1.125rem;
+		font-weight: 600;
+	}
+
+	form {
+		display: grid;
+		justify-items: start;
+		gap: .5rem;
+		margin-block: 1.5rem;
+	}
+
+	label {
+		font-weight: 500;
+	}
+
+	.error,
+	.meta {
+		margin: 0;
+	}
+
+	.error {
+		width: 100%;
+	}
+
+	input:not([hidden]) {
+		width: 100%;
+		margin-bottom: .5rem;
+	}
+
+	.show-password {
+		padding: 0;
+		color: var(--muted);
+		background: none;
+
+		&:hover {
+			color: var(--text);
+		}
+	}
+
+	:is(p, summary) a {
+		text-decoration: underline;
+		text-underline-offset: .2em;
+	}
+
+	summary {
+		color: var(--muted);
+		cursor: pointer;
+	}
+
+	code {
+		white-space: nowrap;
+		color: var(--text);
+		font-size: .875rem;
+	}
+}
+
 [popover] {
 	border: 0;
 	border-radius: 12px;
@@ -380,13 +464,6 @@ button svg {
 	.url {
 		flex: 1 1 20rem;
 		max-width: 40rem;
-		font: inherit;
-		font-size: 1rem;
-		padding: .45rem .7rem;
-		color: var(--text);
-		background: var(--bg);
-		border: 1px solid var(--muted);
-		border-radius: 6px;
 	}
 
 	.tiers {
@@ -595,6 +672,13 @@ button svg {
 	}
 }
 
+@media (width < 24rem) {
+	nav a {
+		padding-inline: .3rem;
+		font-size: .8125rem;
+	}
+}
+
 @media (width < 22rem) {
 	nav small {
 		display: none;
@@ -613,6 +697,7 @@ button svg {
 	}
 
 	.card button,
+	nav button,
 	.more {
 		width: 2.75rem;
 	}

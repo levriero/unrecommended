@@ -1,0 +1,24 @@
+{{template "start" .}}
+<main class="sign-in">
+	<p class="brand">Unrecommended</p>
+	<h2>{{.Title}}</h2>
+	{{with .Content}}
+	<form method="post" action="/setup">
+		{{with .Error}}
+			<p class="error" id="error" role="alert">{{.}}</p>
+		{{end}}
+		<input type="hidden" name="next" value="{{.Next}}">
+		<label for="setup-code">Setup code</label>
+		<p class="meta" id="code-hint">Use the latest code from the app's log or the <code>-reset-password</code> command.</p>
+		<input id="setup-code" name="code" value="{{.Code}}" autocomplete="off" autocapitalize="characters" spellcheck="false" required{{if not .Code}} autofocus{{end}} aria-describedby="{{if .Error}}error {{end}}code-hint">
+		<input name="username" value="owner" autocomplete="username" hidden>
+		<label for="new-password">New password</label>
+		<p class="meta" id="password-hint">Use at least {{.MinPassword}} characters. A few unrelated words work well.</p>
+		<input type="password" id="new-password" name="password" autocomplete="new-password" minlength="{{.MinPassword}}" required{{if .Code}} autofocus{{end}} aria-describedby="{{if .Error}}error {{end}}password-hint">
+		<button class="show-password" type="button" hidden>Show password</button>
+		<button class="primary">Save and sign in</button>
+	</form>
+	{{end}}
+</main>
+</body>
+</html>

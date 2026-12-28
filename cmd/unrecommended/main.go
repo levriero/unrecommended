@@ -2,7 +2,8 @@
 // UNRECOMMENDED_ADDR defaults to 127.0.0.1:8080 and UNRECOMMENDED_DB to unrecommended.db.
 //
 // With -healthcheck, the command exits with status 1 unless the local
-// server returns HTTP 200 for /healthz.
+// server returns HTTP 200 for /healthz. With -reset-password, it removes the
+// password, signs out every device and prints a setup code.
 package main
 
 import (
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,14 +29,19 @@ import (
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check that the running instance can read its database, and exit")
+	reset := flag.Bool("reset-password", false,
+		"remove the password, sign out every device and print a new setup code")
 
 	flag.Parse()
 
 	cfg, err := loadConfig()
 	if err == nil {
-		if *healthcheck {
+		switch {
+		case *healthcheck:
 			err = checkHealth(cfg.healthURL)
-		} else {
+		case *reset:
+			err = resetPassword(context.Background(), os.Stdout, cfg.dbPath)
+		default:
 			err = run(cfg)
 		}
 	}
@@ -67,6 +74,34 @@ func checkHealth(url string) error {
 	return nil
 }
 
+func resetPassword(ctx context.Context, w io.Writer, dbPath string) (err error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return fmt.Errorf("reset password: %w", err)
+	}
+
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, st.Close()) }()
+
+	code, err := st.ResetPassword(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = fmt.Fprintf(w, "Password removed. All devices signed out.\n"+
+		"If the app is running, enter this setup code: %s\n"+
+		"If it's stopped, use the new code in the log when you start it.\n", formatCode(code))
+
+	return err
+}
+
+func formatCode(code string) string {
+	half := len(code) / 2
+	return code[:half] + "-" + code[half:]
+}
+
 func run(cfg config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -86,6 +121,11 @@ func run(cfg config) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.addr)
 	if err != nil {
 		return err
+	}
+
+	setupCode, err := st.NewSetupCode(ctx)
+	if err != nil {
+		return errors.Join(err, ln.Close())
 	}
 
 	var wg sync.WaitGroup
@@ -112,6 +152,10 @@ func run(cfg config) error {
 		}
 	})
 	slog.Info("listening", "addr", ln.Addr().String(), "db", cfg.dbPath, "allowed_hosts", cfg.allowedHosts)
+
+	if setupCode != "" {
+		slog.Info("open the app and enter this code to choose a password", "setup_code", formatCode(setupCode))
+	}
 
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		stop()

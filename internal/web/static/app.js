@@ -20,9 +20,27 @@ document.addEventListener("submit", (event) => {
 window.addEventListener("pageshow", (event) => {
 	if (!event.persisted && navigationType() !== "back_forward") return;
 
+	if (document.querySelector(".sign-in")) location.replace(location.href);
+	else if (!document.querySelector(".add")) location.reload();
 	// Reloading would clear an address typed into the form.
-	if (document.querySelector(".add")) load(location.href, {cache: "no-cache"}).then(({page}) => showChannels(page)).catch(() => {});
-	else location.reload();
+	else load(location.href, {cache: "no-cache"}).then(({page}) => showChannels(page)).catch((error) => {
+		if (error instanceof SignedOut) location.reload();
+	});
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+	const button = document.querySelector(".show-password");
+	if (!button) return;
+
+	const input = button.form.querySelector("[type='password']");
+	const show = (shown) => {
+		input.type = shown ? "text" : "password";
+		button.textContent = shown ? "Hide password" : "Show password";
+	};
+
+	button.hidden = false;
+	button.addEventListener("click", () => show(input.type === "password"));
+	button.form.addEventListener("submit", () => show(false));
 });
 
 function navigationType() {
@@ -60,16 +78,19 @@ async function save(button) {
 	error.textContent = "";
 
 	const body = new URLSearchParams(new FormData(button.form, button));
-	return load(button.formAction, {method: "POST", body}).catch(() => {
-		error.textContent = "Couldn’t save the change. Try again.";
+	return load(button.formAction, {method: "POST", body}).catch((reason) => {
+		const next = reason instanceof SignedOut ? "Reload the page to sign in again." : "Try again.";
+		error.textContent = `Couldn’t save the change. ${next}`;
 	});
 }
+
+class SignedOut extends Error {}
 
 async function load(url, options) {
 	const response = await fetch(url, options);
 	if (!response.ok) throw new Error(response.statusText);
 	const page = new DOMParser().parseFromString(await response.text(), "text/html");
-	if (!page.querySelector("nav small")) throw new Error(`Unexpected page at ${response.url}`);
+	if (!page.querySelector("nav small")) throw new SignedOut(`Unexpected page at ${response.url}`);
 	return {url: response.url, page};
 }
 

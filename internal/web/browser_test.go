@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -30,9 +32,24 @@ type browser struct {
 	url string
 }
 
-func newBrowser(t *testing.T, srv *web.Server, extra ...chromedp.ExecAllocatorOption) *browser {
+func newBrowser(t *testing.T, srv *testServer, extra ...chromedp.ExecAllocatorOption) *browser {
 	t.Helper()
-	return browserForHandler(t, srv.Handler(), extra...)
+
+	b := browserForHandler(t, srv.Handler(), extra...)
+	ctx, cancel := b.timeout()
+	defer cancel()
+
+	u, err := url.Parse(b.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cookie := network.SetCookieParams{Name: web.SessionCookieName(u.Host), Value: srv.token, URL: b.url}
+	if _, err := chromedp.Call(ctx, network.SetCookie, cookie); err != nil {
+		t.Fatal(err)
+	}
+
+	return b
 }
 
 func browserForHandler(t *testing.T, handler http.Handler, extra ...chromedp.ExecAllocatorOption) *browser {
@@ -289,7 +306,7 @@ func (b *browser) setScriptsDisabled(disabled bool) {
 	}
 }
 
-func checkSeen(t *testing.T, srv *web.Server, id string, want bool) {
+func checkSeen(t *testing.T, srv *testServer, id string, want bool) {
 	t.Helper()
 
 	v, err := srv.Store.Video(t.Context(), id)
@@ -489,22 +506,22 @@ func TestBrowserMarkSeenFailure(t *testing.T) {
 	}
 }
 
-func TestBrowserMarkSeenRedirectedElsewhere(t *testing.T) {
+func TestBrowserMarkSeenAfterSessionEnds(t *testing.T) {
 	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
-
-	mux := http.NewServeMux()
-	mux.Handle("GET /", srv.Handler())
-	mux.Handle("POST /", http.RedirectHandler("/other", http.StatusSeeOther))
-	mux.HandleFunc("GET /other", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte("<!doctype html><title>Sign in</title><nav></nav>"))
-	})
-
-	b := browserForHandler(t, mux)
+	b := newBrowser(t, srv)
 	b.open("/")
+
+	if err := srv.Store.DeleteSession(t.Context(), srv.token); err != nil {
+		t.Fatal(err)
+	}
+
 	b.click(seenButton(newestVideo))
 	b.run(chromedp.WaitVisible(chromedp.CSS(`[role="alert"]`)))
+
+	if got := b.text(`[role="alert"]`); !strings.Contains(got, "sign in") {
+		t.Errorf("after the session ended, the message is %q, want a hint to sign in", got)
+	}
 
 	if !visible(b, seenButton(newestVideo)) {
 		t.Error("after a change that wasn't saved, the Mark seen button isn't visible")
@@ -702,7 +719,7 @@ func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
 	}
 }
 
-func checkTier(t *testing.T, srv *web.Server, id string, want store.Tier) {
+func checkTier(t *testing.T, srv *testServer, id string, want store.Tier) {
 	t.Helper()
 
 	if got := channelTier(t, srv, id); got != want {
@@ -1008,7 +1025,7 @@ func TestBrowserPhoneWidths(t *testing.T) {
 
 	b := newBrowser(t, srv)
 
-	for _, size := range []struct{ width, height int64 }{{320, 700}, {390, 844}, {844, 390}} {
+	for _, size := range []struct{ width, height int64 }{{320, 700}, {360, 800}, {390, 844}, {844, 390}} {
 		b.resize(size.width, size.height, chromedp.EmulateTouch)
 
 		for _, tt := range []struct{ path, name string }{
@@ -1027,6 +1044,10 @@ func TestBrowserPhoneWidths(t *testing.T) {
 
 			if eval[bool](b, `document.documentElement.scrollWidth > innerWidth`) {
 				t.Errorf("%s scrolls sideways at %d pixels wide", tt.path, size.width)
+			}
+
+			if eval[bool](b, `document.querySelector("nav").offsetHeight > 60`) {
+				t.Errorf("the menu of %s takes more than one row at %d pixels wide", tt.path, size.width)
 			}
 
 			if eval[bool](b, `scrollTo(0, document.documentElement.scrollHeight), document.querySelector(".toasts").getBoundingClientRect().top < document.querySelector("main").getBoundingClientRect().bottom - 1`) {

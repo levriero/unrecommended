@@ -84,6 +84,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		return
 	}
 
+	s.execute(w, r, status, name, v)
+}
+
+func (s *Server) execute(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	var b bytes.Buffer
 	if err := templates.ExecuteTemplate(&b, name, v); err != nil {
 		s.serverError(w, r, err)

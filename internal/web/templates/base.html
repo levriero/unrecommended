@@ -1,4 +1,4 @@
-{{define "head" -}}
+{{define "start" -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,12 +20,21 @@
 	<script src="{{static "app.js"}}"></script>
 </head>
 <body>
+{{end}}
+
+{{define "head" -}}
+{{template "start" .}}
 <nav>
 	<a class="brand" href="/">Unrecommended</a>
 	<a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Subscribed <small>{{.Unseen.Subscribed}}</small></a>
 	<a href="/followed"{{if eq .Path "/followed"}} aria-current="page"{{end}}>Followed <small>{{.Unseen.Followed}}</small></a>
 	<a href="/channels"{{if eq .Path "/channels"}} aria-current="page"{{end}}>Channels</a>
 	<a href="/history"{{if eq .Path "/history"}} aria-current="page"{{end}}>History</a>
+	<form method="post" action="/sign-out">
+		<button title="Sign out" aria-label="Sign out">
+			<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6v16h8M10 12h10M16.5 8.5 20 12l-3.5 3.5"/></svg>
+		</button>
+	</form>
 </nav>
 <main>
 {{end}}
