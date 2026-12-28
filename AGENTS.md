@@ -10,5 +10,6 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md). Run `mise exec -- just check` before 
 
 ## Releases
 
-- Add release notes under `## vX.Y.Z` in `CHANGELOG.md`. The release fails without that heading.
-- If the schema changed, add a database dump to `internal/store/testdata/schema` for upgrade tests.
+- Record user-visible changes and upgrade instructions under `## Unreleased` in `CHANGELOG.md`. Skip internal changes.
+- Reserve version headings and released schema dumps for a dedicated release PR. Follow the release checklist in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Leave merging, tagging and publishing to the maintainer.
