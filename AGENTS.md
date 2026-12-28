@@ -1,15 +1,18 @@
 # Working on Unrecommended
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md). Run `mise exec -- just check` before every commit.
+Run `mise install` to install development tools. Browser tests require Chrome.
 
-## Tests
+Run `go run ./cmd/unrecommended -dev` for local development. Run `mise exec -- just check` before every commit.
 
-- Test forms that use JavaScript with it both enabled and disabled.
+## Development
+
+- Keep forms usable without JavaScript. Test with JavaScript enabled and disabled.
 - Use `testing/synctest` for time-dependent tests. Avoid adding clock parameters.
 - To keep browser screenshots, pass `-artifacts -outputdir <directory>` to `go test`.
+- Add migrations for schema changes. Leave released migrations intact.
 
 ## Releases
 
 - Record user-visible changes and upgrade instructions under `## Unreleased` in `CHANGELOG.md`. Skip internal changes.
-- Reserve version headings and released schema dumps for a dedicated release PR. Follow the release checklist in [CONTRIBUTING.md](CONTRIBUTING.md).
-- Leave merging, tagging and publishing to the maintainer.
+- Prepare releases in a dedicated PR. Review changes since the previous release and consolidate the notes under `## vX.Y.Z`.
+- If the schema changed, add a database dump to `internal/store/testdata/schema` for upgrade tests.
