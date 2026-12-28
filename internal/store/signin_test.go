@@ -193,38 +193,3 @@ func TestCleanupDeletesExpiredSessions(t *testing.T) {
 		}
 	})
 }
-
-func TestInstanceID(t *testing.T) {
-	id := func(path string) string {
-		t.Helper()
-
-		s, err := store.Open(t.Context(), path)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		defer func() {
-			if err := s.Close(); err != nil {
-				t.Error(err)
-			}
-		}()
-
-		id, err := s.InstanceID(t.Context())
-		if err != nil || id == "" {
-			t.Fatalf("InstanceID() = %q, %v, want an ID", id, err)
-		}
-
-		return id
-	}
-
-	dir := t.TempDir()
-	path := filepath.Join(dir, "a.db")
-	first := id(path)
-	if again := id(path); first != again {
-		t.Errorf("InstanceID() changed from %q to %q after reopening the database", first, again)
-	}
-
-	if first == id(filepath.Join(dir, "b.db")) {
-		t.Error("InstanceID() is the same for two databases")
-	}
-}

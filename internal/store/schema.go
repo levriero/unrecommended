@@ -41,12 +41,11 @@ var migrations = []string{
 
 	`CREATE TABLE sign_in (
 		id              INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
-		instance_id     TEXT NOT NULL,
 		password_hash   TEXT,
 		setup_code_hash BLOB
 	) STRICT;
 
-	INSERT INTO sign_in (id, instance_id) VALUES (1, lower(hex(randomblob(4))));
+	INSERT INTO sign_in (id) VALUES (1);
 
 	CREATE TABLE session (
 		token_hash BLOB NOT NULL PRIMARY KEY,

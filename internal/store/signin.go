@@ -22,16 +22,6 @@ const (
 // ErrSetupCode identifies a setup code that is wrong, replaced or already used.
 var ErrSetupCode = errors.New("wrong setup code")
 
-// InstanceID returns the database's random identifier. Copies share the same ID.
-func (s *Store) InstanceID(ctx context.Context) (string, error) {
-	var id string
-	if err := s.db.QueryRowContext(ctx, "SELECT instance_id FROM sign_in").Scan(&id); err != nil {
-		return "", fmt.Errorf("store: instance ID: %w", err)
-	}
-
-	return id, nil
-}
-
 // PasswordHash returns the hash passed to [Store.SetPassword]. It wraps
 // [ErrNotFound] if there is no password.
 func (s *Store) PasswordHash(ctx context.Context) (string, error) {
