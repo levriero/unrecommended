@@ -14,6 +14,7 @@ import (
 
 type config struct {
 	addr         string
+	healthURL    string
 	dbPath       string
 	allowedHosts []string
 }
@@ -29,9 +30,11 @@ func loadConfig() (config, error) {
 		dbPath: cmp.Or(os.Getenv("UNRECOMMENDED_DB"), "unrecommended.db"),
 	}
 
-	if err := checkAddr(cfg.addr); err != nil {
+	healthURL, err := healthCheckURL(cfg.addr)
+	if err != nil {
 		return config{}, fmt.Errorf("%s: %w", addr, err)
 	}
+	cfg.healthURL = healthURL
 
 	for h := range strings.SplitSeq(os.Getenv(hosts), ",") {
 		h = strings.TrimSpace(h)
@@ -49,21 +52,27 @@ func loadConfig() (config, error) {
 	return cfg, nil
 }
 
-func checkAddr(addr string) error {
+func healthCheckURL(addr string) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	if host != "" && host != "localhost" && !isAddr(host) {
-		return fmt.Errorf("%q isn't an IP address or localhost", host)
+	ip, err := netip.ParseAddr(host)
+	switch {
+	case host == "" || ip.IsUnspecified():
+		host = "127.0.0.1"
+	case host != "localhost" && err != nil:
+		return "", fmt.Errorf("%q isn't an IP address or localhost", host)
 	}
 
 	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-		return errors.New("the port must be a number from 1 to 65535")
+		return "", errors.New("the port must be a number from 1 to 65535")
 	}
 
-	return nil
+	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/healthz"}
+
+	return u.String(), nil
 }
 
 func isAddr(host string) bool {
@@ -77,19 +86,4 @@ func isAddr(host string) bool {
 	_, err := netip.ParseAddr(host)
 
 	return err == nil
-}
-
-func (c config) healthURL() (string, error) {
-	host, port, err := net.SplitHostPort(c.addr)
-	if err != nil {
-		return "", err
-	}
-
-	if ip, err := netip.ParseAddr(host); host == "" || err == nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
-
-	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/healthz"}
-
-	return u.String(), nil
 }

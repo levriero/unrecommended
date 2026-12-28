@@ -35,46 +35,50 @@ func TestLoadConfigAllowedHosts(t *testing.T) {
 func TestLoadConfigAddrAndDB(t *testing.T) {
 	t.Setenv("UNRECOMMENDED_ALLOWED_HOSTS", "")
 
-	for _, tt := range []struct {
-		addr, db             string
-		wantAddr, wantDB     string
-		wantHealth, wantFail string
-	}{
-		{"", "", ":8080", "unrecommended.db", "http://127.0.0.1:8080/healthz", ""},
-		{":8081", "/data/other.db", ":8081", "/data/other.db", "http://127.0.0.1:8081/healthz", ""},
-		{"0.0.0.0:80", "", "0.0.0.0:80", "unrecommended.db", "http://127.0.0.1:80/healthz", ""},
-		{"[::]:8080", "", "[::]:8080", "unrecommended.db", "http://127.0.0.1:8080/healthz", ""},
-		{"[::1]:8080", "", "[::1]:8080", "unrecommended.db", "http://[::1]:8080/healthz", ""},
-		{"192.168.1.10:8080", "", "192.168.1.10:8080", "unrecommended.db", "http://192.168.1.10:8080/healthz", ""},
-		{"[fe80::1%eth0]:8080", "", "[fe80::1%eth0]:8080", "unrecommended.db", "http://[fe80::1%25eth0]:8080/healthz", ""},
-		{"localhost:8080", "", "localhost:8080", "unrecommended.db", "http://localhost:8080/healthz", ""},
-		{addr: "8080", wantFail: "missing port"},
-		{addr: "http://localhost:8080", wantFail: "too many colons"},
-		{addr: "unrecommended.lan:8080", wantFail: "IP address or localhost"},
-		{addr: "localhost:", wantFail: "1 to 65535"},
-		{addr: ":http", wantFail: "1 to 65535"},
-		{addr: ":0", wantFail: "1 to 65535"},
-		{addr: ":65536", wantFail: "1 to 65535"},
+	for _, tt := range []struct{ addr, db, wantAddr, wantDB, wantHealth string }{
+		{"", "", ":8080", "unrecommended.db", "http://127.0.0.1:8080/healthz"},
+		{":8081", "/data/other.db", ":8081", "/data/other.db", "http://127.0.0.1:8081/healthz"},
 	} {
 		t.Setenv("UNRECOMMENDED_ADDR", tt.addr)
 		t.Setenv("UNRECOMMENDED_DB", tt.db)
 
 		cfg, err := loadConfig()
-		if tt.wantFail != "" {
-			if err == nil || !strings.Contains(err.Error(), "UNRECOMMENDED_ADDR") || !strings.Contains(err.Error(), tt.wantFail) {
-				t.Errorf("with address %q, loadConfig() error = %v, want one naming UNRECOMMENDED_ADDR and %q", tt.addr, err, tt.wantFail)
-			}
-
-			continue
+		if err != nil || cfg.addr != tt.wantAddr || cfg.dbPath != tt.wantDB || cfg.healthURL != tt.wantHealth {
+			t.Errorf("loadConfig() = %+v, %v, want %q, %q, %q", cfg, err, tt.wantAddr, tt.wantDB, tt.wantHealth)
 		}
+	}
+}
 
-		if err != nil || cfg.addr != tt.wantAddr || cfg.dbPath != tt.wantDB {
-			t.Errorf("with address %q and database %q, loadConfig() = %+v, %v, want %q and %q", tt.addr, tt.db, cfg, err, tt.wantAddr, tt.wantDB)
-			continue
+func TestHealthCheckURL(t *testing.T) {
+	for _, tt := range []struct{ addr, want string }{
+		{"0.0.0.0:80", "http://127.0.0.1:80/healthz"},
+		{"[::]:8080", "http://127.0.0.1:8080/healthz"},
+		{"[::1]:8080", "http://[::1]:8080/healthz"},
+		{"192.168.1.10:8080", "http://192.168.1.10:8080/healthz"},
+		{"[fe80::1%eth0]:8080", "http://[fe80::1%25eth0]:8080/healthz"},
+		{"localhost:8080", "http://localhost:8080/healthz"},
+	} {
+		if got, err := healthCheckURL(tt.addr); err != nil || got != tt.want {
+			t.Errorf("healthCheckURL(%q) = %q, %v, want %q", tt.addr, got, err, tt.want)
 		}
+	}
+}
 
-		if got, err := cfg.healthURL(); err != nil || got != tt.wantHealth {
-			t.Errorf("with address %q, healthURL() = %q, %v, want %q", tt.addr, got, err, tt.wantHealth)
+func TestLoadConfigRejectsInvalidAddr(t *testing.T) {
+	t.Setenv("UNRECOMMENDED_ALLOWED_HOSTS", "")
+
+	for _, tt := range []struct{ addr, want string }{
+		{"8080", "missing port"},
+		{"http://localhost:8080", "too many colons"},
+		{"unrecommended.lan:8080", "IP address or localhost"},
+		{"localhost:", "1 to 65535"},
+		{":http", "1 to 65535"},
+		{":0", "1 to 65535"},
+		{":65536", "1 to 65535"},
+	} {
+		t.Setenv("UNRECOMMENDED_ADDR", tt.addr)
+		if _, err := loadConfig(); err == nil || !strings.HasPrefix(err.Error(), "UNRECOMMENDED_ADDR: ") || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("loadConfig() with %q: got %v, want UNRECOMMENDED_ADDR error containing %q", tt.addr, err, tt.want)
 		}
 	}
 }

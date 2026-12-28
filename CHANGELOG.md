@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `UNRECOMMENDED_ADDR` sets the address the app listens on, and `UNRECOMMENDED_DB` sets the database path. They replace the `-dev` option. To keep the old development setup, set `UNRECOMMENDED_ADDR=:8081` and `UNRECOMMENDED_DB=unrecommended-dev.db`.
+- `-dev` is gone. To reuse its port and database, set `UNRECOMMENDED_ADDR=:8081` and `UNRECOMMENDED_DB=unrecommended-dev.db`. Only the three newest videos in a new channel start unseen.
 - On Subscribed, Followed, History and channel pages, Previous page replaces First page so you can go back one page at a time.
 
 ## v0.10.0

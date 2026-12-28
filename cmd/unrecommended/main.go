@@ -1,7 +1,5 @@
-// Command unrecommended serves new videos from selected YouTube channels at
-// http://localhost:8080. It stores subscriptions and viewing history in
-// unrecommended.db in the working directory. UNRECOMMENDED_ADDR and
-// UNRECOMMENDED_DB change the listening address and the database path.
+// Command unrecommended serves new videos from selected YouTube channels.
+// UNRECOMMENDED_ADDR defaults to :8080 and UNRECOMMENDED_DB to unrecommended.db.
 //
 // With -healthcheck, the command exits with status 1 unless the local
 // server returns HTTP 200 for /healthz.
@@ -32,14 +30,13 @@ func main() {
 
 	flag.Parse()
 
-	start := run
-	if *healthcheck {
-		start = checkInstance
-	}
-
 	cfg, err := loadConfig()
 	if err == nil {
-		err = start(cfg)
+		if *healthcheck {
+			err = checkHealth(cfg.healthURL)
+		} else {
+			err = run(cfg)
+		}
 	}
 
 	if err != nil {
@@ -48,17 +45,8 @@ func main() {
 	}
 }
 
-func checkInstance(cfg config) error {
-	url, err := cfg.healthURL()
-	if err != nil {
-		return err
-	}
-
-	return checkHealth(url)
-}
-
 func checkHealth(url string) error {
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 5 * time.Second}
+	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {

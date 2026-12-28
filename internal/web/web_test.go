@@ -144,19 +144,13 @@ func addChannel(t *testing.T, srv *web.Server, rawURL string, tier store.Tier) r
 func addUnseenChannel(t *testing.T, srv *web.Server) {
 	t.Helper()
 
-	if resp := addChannel(t, srv, channelURL, store.Subscribed); resp.status != http.StatusSeeOther {
-		t.Fatalf("POST /channels = %d, want 303\n%s", resp.status, resp.body)
-	}
-
-	p, err := srv.Store.ChannelVideos(t.Context(), channelID, "", 100)
+	feed, err := srv.Channels.YouTube.Feed(t.Context(), channelID)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, v := range p.Videos {
-		if err := srv.Store.MarkUnseen(t.Context(), v.ID); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := srv.Store.AddChannel(t.Context(), feed, store.Subscribed, len(feed.Videos)); err != nil {
+		t.Fatal(err)
 	}
 }
 
