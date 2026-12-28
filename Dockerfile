@@ -16,5 +16,6 @@ COPY --from=build /out/unrecommended /usr/local/bin/unrecommended
 COPY --from=build --chown=65532:65532 /out/data /data
 WORKDIR /data
 VOLUME /data
+ENV UNRECOMMENDED_ADDR=:8080
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/unrecommended"]

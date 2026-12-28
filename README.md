@@ -12,7 +12,7 @@ From a clone of this repository, start the app with Docker Compose or Go, then o
 docker compose up -d --build
 ```
 
-[Compose](compose.yaml) stores the SQLite database in the `data` volume.
+Compose stores the SQLite database in the `data` volume. To change the listening address or port, edit `ports` in [compose.yaml](compose.yaml).
 
 ### Go
 
@@ -22,7 +22,9 @@ Use the Go version specified in [go.mod](go.mod) or later.
 go run ./cmd/unrecommended
 ```
 
-The app stores its database in `unrecommended.db` in the working directory.
+`UNRECOMMENDED_ADDR` sets the listening address. It defaults to `127.0.0.1:8080`.
+
+`UNRECOMMENDED_DB` sets the database path. It defaults to `unrecommended.db` in the working directory.
 
 ## Custom host names
 

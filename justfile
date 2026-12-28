@@ -5,3 +5,6 @@ check:
     golangci-lint run ./...
     actionlint
     REQUIRE_CHROME=1 go test -race ./...
+
+dev port="8081":
+    UNRECOMMENDED_ADDR="127.0.0.1:{{port}}" UNRECOMMENDED_DB="unrecommended-{{port}}.db" go run ./cmd/unrecommended

@@ -66,7 +66,7 @@ func openStore(t *testing.T) *store.Store {
 	return s
 }
 
-func newServer(t *testing.T, dev bool) *web.Server {
+func newServer(t *testing.T) *web.Server {
 	t.Helper()
 	uploads := readFile(t, "../youtube/testdata/uploads.xml")
 	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +102,8 @@ func newServer(t *testing.T, dev bool) *web.Server {
 	s := openStore(t)
 
 	return &web.Server{Store: s, Channels: &channels.Manager{
-		Store:     s,
-		YouTube:   &youtube.Client{Endpoint: yt.URL, FeedEndpoint: feeds.URL, FeedAttempts: 1},
-		AllUnseen: dev,
+		Store:   s,
+		YouTube: &youtube.Client{Endpoint: yt.URL, FeedEndpoint: feeds.URL, FeedAttempts: 1},
 	}}
 }
 
@@ -142,12 +141,25 @@ func addChannel(t *testing.T, srv *web.Server, rawURL string, tier store.Tier) r
 	return do(t, srv, http.MethodPost, "/channels", url.Values{"url": {rawURL}, "tier": {string(tier)}})
 }
 
+func addUnseenChannel(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	feed, err := srv.Channels.YouTube.Feed(t.Context(), channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := srv.Store.AddChannel(t.Context(), feed, store.Subscribed, len(feed.Videos)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func changed(page, change string) string {
 	return page + "?change=" + change + "&channel=" + channelID
 }
 
 func TestAddChannel(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 
 	resp := addChannel(t, srv, channelURL, store.Subscribed)
 	if want := changed("/channels", "added"); resp.status != http.StatusSeeOther || resp.location != want {
@@ -177,7 +189,7 @@ func TestAddChannel(t *testing.T) {
 }
 
 func TestAddChannelWithoutDetails(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	srv.Channels.YouTube.Endpoint += "/missing"
 
 	if resp := addChannel(t, srv, "https://www.youtube.com/channel/"+channelID, store.Subscribed); resp.status != http.StatusSeeOther {
@@ -195,7 +207,7 @@ func TestAddChannelWithoutDetails(t *testing.T) {
 }
 
 func TestAddChannelByHandle(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 
 	resp := addChannel(t, srv, "https://www.youtube.com/@justforfunc", store.Subscribed)
 	if resp.status != http.StatusSeeOther {
@@ -204,16 +216,6 @@ func TestAddChannelByHandle(t *testing.T) {
 
 	if resp := do(t, srv, http.MethodGet, "/channels", nil); !strings.Contains(resp.body, channelName) {
 		t.Errorf("GET /channels doesn't list %q\n%s", channelName, resp.body)
-	}
-}
-
-func TestAddChannelInDevModeShowsExistingVideos(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
-
-	resp := do(t, srv, http.MethodGet, "/", nil)
-	if !strings.Contains(resp.body, backlogVideo) {
-		t.Errorf("in dev mode, GET / doesn't list %s\n%s", backlogVideo, resp.body)
 	}
 }
 
@@ -231,7 +233,7 @@ func TestAddChannelRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := newServer(t, false)
+			srv := newServer(t)
 
 			resp := addChannel(t, srv, tt.url, store.Subscribed)
 			if resp.status != tt.wantStatus || !strings.Contains(resp.body, tt.wantText) {
@@ -243,7 +245,7 @@ func TestAddChannelRejects(t *testing.T) {
 }
 
 func TestAddChannelDuplicate(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +262,7 @@ func TestAddChannelDuplicate(t *testing.T) {
 }
 
 func TestWatch(t *testing.T) {
-	srv := newServer(t, true)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	resp := do(t, srv, http.MethodGet, "/watch/"+newestVideo, nil)
@@ -278,7 +280,7 @@ func TestMarkSeenAndUnseen(t *testing.T) {
 
 	for tier, list := range map[store.Tier]string{store.Subscribed: "/", store.Followed: "/followed"} {
 		t.Run(string(tier), func(t *testing.T) {
-			srv := newServer(t, false)
+			srv := newServer(t)
 
 			f := &youtube.Feed{ChannelID: channelID, ChannelName: channelName, Videos: []youtube.Video{
 				{ID: id, Title: "Recent", Published: time.Now().Add(-time.Hour)},
@@ -309,7 +311,7 @@ func TestMarkSeenAndUnseen(t *testing.T) {
 }
 
 func TestMarkSeenRejectsOtherSites(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/seen", nil)
@@ -329,7 +331,7 @@ func TestMarkSeenRejectsOtherSites(t *testing.T) {
 }
 
 func TestHistoryOmitsBacklog(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	resp := do(t, srv, http.MethodGet, "/history", nil)
@@ -372,7 +374,7 @@ func cardIDs(body string) []string {
 }
 
 func TestWatchListsLatestVideos(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	ids := addVideos(t, srv, store.Followed, 9)
 
 	for id, want := range map[string][]string{
@@ -386,7 +388,7 @@ func TestWatchListsLatestVideos(t *testing.T) {
 }
 
 func TestPages(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	ids := addVideos(t, srv, store.Followed, 50)
 
 	for _, id := range slices.Backward(ids[25:]) {
@@ -458,7 +460,7 @@ func TestPages(t *testing.T) {
 }
 
 func TestSetTierKeepsPlaceInList(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	page := "http://localhost:8080/channels/" + channelID
@@ -490,7 +492,7 @@ func channelTier(t *testing.T, srv *web.Server, id string) store.Tier {
 }
 
 func TestSetTier(t *testing.T) {
-	srv := newServer(t, true)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
@@ -520,7 +522,7 @@ func TestSetTier(t *testing.T) {
 }
 
 func TestSetTierRejectsInvalidTier(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	if resp := setTier(t, srv, channelID, "favourite"); resp.status != http.StatusBadRequest {
@@ -533,7 +535,7 @@ func TestSetTierRejectsInvalidTier(t *testing.T) {
 }
 
 func TestRemoveAndRestoreChannel(t *testing.T) {
-	srv := newServer(t, true)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	if resp := do(t, srv, http.MethodGet, "/", nil); !strings.Contains(resp.body, newestVideo) {
@@ -572,7 +574,7 @@ func TestRemoveAndRestoreChannel(t *testing.T) {
 }
 
 func TestNotFound(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	for _, tt := range []struct{ method, target string }{
 		{http.MethodGet, "/watch/nope"},
 		{http.MethodPost, "/videos/nope/seen"},
@@ -591,7 +593,7 @@ func TestNotFound(t *testing.T) {
 }
 
 func TestChannelLinks(t *testing.T) {
-	srv := newServer(t, true)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	page := `href="/channels/` + channelID + `"`
@@ -609,7 +611,7 @@ func TestChannelLinks(t *testing.T) {
 }
 
 func TestChannelPage(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	path := "/channels/" + channelID
@@ -679,7 +681,7 @@ func TestChannelsPage(t *testing.T) {
 }
 
 func TestHealth(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 
 	if resp := do(t, srv, http.MethodGet, "/healthz", nil); resp.status != http.StatusOK {
 		t.Errorf("GET /healthz = %d, want 200", resp.status)
@@ -695,7 +697,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestPageHeaders(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 
 	for _, path := range []string{"/", "/channels", "/nope"} {
 		rec := httptest.NewRecorder()
@@ -713,7 +715,7 @@ func TestPageHeaders(t *testing.T) {
 }
 
 func TestServerErrorLog(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 
 	var logs bytes.Buffer
 
@@ -757,7 +759,7 @@ func TestHostCheck(t *testing.T) {
 		{"http://localhost.evil.example/", http.StatusBadRequest},
 	}
 
-	srv := newServer(t, false)
+	srv := newServer(t)
 	for _, tt := range tests {
 		if resp := do(t, srv, http.MethodGet, tt.target, nil); resp.status != tt.wantStatus {
 			t.Errorf("GET %s = %d, want %d", tt.target, resp.status, tt.wantStatus)
@@ -766,7 +768,7 @@ func TestHostCheck(t *testing.T) {
 }
 
 func TestAllowedHosts(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 
 	srv.AllowedHosts = []string{"unrecommended.lan"}
 	for _, tt := range []struct {
@@ -791,7 +793,7 @@ func TestAllowedHosts(t *testing.T) {
 }
 
 func TestStylesheet(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	get := func(target string, header http.Header) *httptest.ResponseRecorder {
 		t.Helper()
 
