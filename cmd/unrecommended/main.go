@@ -1,5 +1,5 @@
 // Command unrecommended serves new videos from selected YouTube channels.
-// UNRECOMMENDED_ADDR defaults to :8080 and UNRECOMMENDED_DB to unrecommended.db.
+// UNRECOMMENDED_ADDR defaults to 127.0.0.1:8080 and UNRECOMMENDED_DB to unrecommended.db.
 //
 // With -healthcheck, the command exits with status 1 unless the local
 // server returns HTTP 200 for /healthz.

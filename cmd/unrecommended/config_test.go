@@ -36,7 +36,7 @@ func TestLoadConfigAddrAndDB(t *testing.T) {
 	t.Setenv("UNRECOMMENDED_ALLOWED_HOSTS", "")
 
 	for _, tt := range []struct{ addr, db, wantAddr, wantDB, wantHealth string }{
-		{"", "", ":8080", "unrecommended.db", "http://127.0.0.1:8080/healthz"},
+		{"", "", "127.0.0.1:8080", "unrecommended.db", "http://127.0.0.1:8080/healthz"},
 		{":8081", "/data/other.db", ":8081", "/data/other.db", "http://127.0.0.1:8081/healthz"},
 	} {
 		t.Setenv("UNRECOMMENDED_ADDR", tt.addr)

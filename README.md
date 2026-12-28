@@ -22,7 +22,7 @@ Use the Go version specified in [go.mod](go.mod) or later.
 go run ./cmd/unrecommended
 ```
 
-The app listens on all interfaces (`:8080`). Set `UNRECOMMENDED_ADDR=127.0.0.1:8080` to allow only local connections.
+`UNRECOMMENDED_ADDR` sets the listening address. It defaults to `127.0.0.1:8080`.
 
 `UNRECOMMENDED_DB` sets the database path. It defaults to `unrecommended.db` in the working directory.
 

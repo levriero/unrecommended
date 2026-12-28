@@ -26,7 +26,7 @@ func loadConfig() (config, error) {
 	)
 
 	cfg := config{
-		addr:   cmp.Or(os.Getenv(addr), ":8080"),
+		addr:   cmp.Or(os.Getenv(addr), "127.0.0.1:8080"),
 		dbPath: cmp.Or(os.Getenv("UNRECOMMENDED_DB"), "unrecommended.db"),
 	}
 
