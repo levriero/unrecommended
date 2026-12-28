@@ -1,6 +1,6 @@
-// Package web serves the video lists, player and channel settings. Pages work
-// without JavaScript. Only browsers running JavaScript mark videos seen
-// automatically when the watch page opens.
+// Package web serves the video lists, player and channel settings to the owner,
+// who signs in with a password. Pages work without JavaScript. Only browsers
+// running JavaScript mark videos seen automatically when the watch page opens.
 package web
 
 import (
@@ -30,18 +30,39 @@ type Server struct {
 	// addresses, localhost and names ending in .localhost are always
 	// allowed.
 	AllowedHosts []string
+
+	attempts limiter
 }
 
 // Handler rejects unknown hosts with HTTP 400 and blocks state changes that
-// browsers flag as cross-origin. GET /healthz returns HTTP 200 if the store can
-// be read.
+// browsers flag as cross-origin. Only the owner's pages need a session. GET
+// /healthz returns HTTP 200 if the store can be read.
+//
+// The owner can sign in only if the browser sends Sec-Fetch-Site, which it does
+// over HTTPS and to its own computer. A reverse proxy must pass that header on.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /static/", serveStatic)
-	mux.Handle("/", s.ownerRoutes())
+	mux.Handle("/", s.pageRoutes())
 
 	return s.checkHost(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func (s *Server) pageRoutes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /setup", s.secureOnly(s.setupForm))
+	mux.HandleFunc("POST /setup", s.secureOnly(s.setup))
+	mux.HandleFunc("GET /sign-in", s.secureOnly(s.signInForm))
+	mux.HandleFunc("POST /sign-in", s.secureOnly(s.signIn))
+	mux.HandleFunc("POST /sign-out", s.signOut)
+	mux.Handle("/", s.requireSession(s.ownerRoutes()))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) ownerRoutes() http.Handler {
@@ -59,11 +80,7 @@ func (s *Server) ownerRoutes() http.Handler {
 	mux.HandleFunc("POST /channels/{id}/remove", s.removeChannel)
 	mux.HandleFunc("POST /channels/{id}/restore", s.restoreChannel)
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "private, no-cache")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		mux.ServeHTTP(w, r)
-	})
+	return mux
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +125,7 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request, fn func(context.
 		return
 	}
 
-	http.Redirect(w, r, location, http.StatusSeeOther) //nolint:gosec // callers pass fixed paths or the Referer of a request that Handler checked is same-origin
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 func (s *Server) logger() *slog.Logger {

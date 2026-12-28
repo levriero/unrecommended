@@ -11,9 +11,11 @@ import (
 	"time"
 )
 
+// SessionLifetime is how long a session lasts after its last recorded use.
+const SessionLifetime = 90 * 24 * time.Hour
+
 const (
-	sessionLifetime = 90 * 24 * time.Hour
-	sessionRenewal  = 24 * time.Hour
+	sessionRenewal = 24 * time.Hour
 
 	setupCodeLength = 8
 	validSetupCode  = "password_hash IS NULL AND setup_code_hash = ?"
@@ -116,7 +118,7 @@ func (s *Store) CreateSession(ctx context.Context, passwordHash string) (string,
 
 	err := execOne(ctx, s.db,
 		"INSERT INTO session (token_hash, expires_at) SELECT ?, ? FROM sign_in WHERE password_hash = ?",
-		hashSecret(token), time.Now().Add(sessionLifetime).UnixMilli(), passwordHash)
+		hashSecret(token), time.Now().Add(SessionLifetime).UnixMilli(), passwordHash)
 	if err != nil {
 		return "", fmt.Errorf("store: create session: %w", err)
 	}
@@ -124,8 +126,9 @@ func (s *Store) CreateSession(ctx context.Context, passwordHash string) (string,
 	return token, nil
 }
 
-// UseSession reports whether token belongs to a current session. Sessions end 90
-// days after their last recorded use, and uses are recorded at most once a day.
+// UseSession reports whether token belongs to a current session. Sessions end
+// [SessionLifetime] after their last recorded use, and uses are recorded at most
+// once a day.
 func (s *Store) UseSession(ctx context.Context, token string) (bool, error) {
 	now := time.Now()
 	hash := hashSecret(token)
@@ -142,7 +145,7 @@ func (s *Store) UseSession(ctx context.Context, token string) (bool, error) {
 		return false, fmt.Errorf("store: use session: %w", err)
 	}
 
-	renewed := now.Add(sessionLifetime)
+	renewed := now.Add(SessionLifetime)
 	if renewed.Sub(fromMillis(expires)) < sessionRenewal {
 		return true, nil
 	}

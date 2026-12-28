@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/levriero/unrecommended/internal/channels"
+	"github.com/levriero/unrecommended/internal/password"
 	"github.com/levriero/unrecommended/internal/store"
 	"github.com/levriero/unrecommended/internal/web"
 	"github.com/levriero/unrecommended/internal/youtube"
@@ -66,7 +67,41 @@ func openStore(t *testing.T) *store.Store {
 	return s
 }
 
-func newServer(t *testing.T) *web.Server {
+type testServer struct {
+	*web.Server
+
+	token string
+}
+
+func (s *testServer) signIn(req *http.Request) {
+	req.AddCookie(&http.Cookie{Name: web.SessionCookieName(req), Value: s.token})
+}
+
+const ownerPassword = "correct horse battery"
+
+var ownerHash = password.Hash(ownerPassword)
+
+func withOwner(t *testing.T, srv *web.Server) *testServer {
+	t.Helper()
+
+	code, err := srv.Store.NewSetupCode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.Store.SetPassword(t.Context(), code, ownerHash); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := srv.Store.CreateSession(t.Context(), ownerHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &testServer{srv, token}
+}
+
+func newServer(t *testing.T) *testServer {
 	t.Helper()
 	uploads := readFile(t, "../youtube/testdata/uploads.xml")
 	feeds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,19 +136,20 @@ func newServer(t *testing.T) *web.Server {
 
 	s := openStore(t)
 
-	return &web.Server{Store: s, Channels: &channels.Manager{
+	return withOwner(t, &web.Server{Store: s, Channels: &channels.Manager{
 		Store:   s,
 		YouTube: &youtube.Client{Endpoint: yt.URL, FeedEndpoint: feeds.URL, FeedAttempts: 1},
-	}}
+	}})
 }
 
 type response struct {
 	status   int
 	location string
 	body     string
+	cookies  []*http.Cookie
 }
 
-func do(t *testing.T, srv *web.Server, method, target string, form url.Values) response {
+func do(t *testing.T, srv *testServer, method, target string, form url.Values) response {
 	t.Helper()
 
 	if strings.HasPrefix(target, "/") {
@@ -130,18 +166,20 @@ func do(t *testing.T, srv *web.Server, method, target string, form url.Values) r
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
+	srv.signIn(req)
+
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 
-	return response{rec.Code, rec.Header().Get("Location"), rec.Body.String()}
+	return response{rec.Code, rec.Header().Get("Location"), rec.Body.String(), rec.Result().Cookies()}
 }
 
-func addChannel(t *testing.T, srv *web.Server, rawURL string, tier store.Tier) response {
+func addChannel(t *testing.T, srv *testServer, rawURL string, tier store.Tier) response {
 	t.Helper()
 	return do(t, srv, http.MethodPost, "/channels", url.Values{"url": {rawURL}, "tier": {string(tier)}})
 }
 
-func addUnseenChannel(t *testing.T, srv *web.Server) {
+func addUnseenChannel(t *testing.T, srv *testServer) {
 	t.Helper()
 
 	feed, err := srv.Channels.YouTube.Feed(t.Context(), channelID)
@@ -317,6 +355,7 @@ func TestMarkSeenRejectsOtherSites(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/videos/"+newestVideo+"/seen", nil)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	req.Header.Set("Referer", "https://evil.example/")
+	srv.signIn(req)
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -344,7 +383,7 @@ func TestHistoryOmitsBacklog(t *testing.T) {
 	}
 }
 
-func addVideos(t *testing.T, srv *web.Server, tier store.Tier, n int) []string {
+func addVideos(t *testing.T, srv *testServer, tier store.Tier, n int) []string {
 	t.Helper()
 
 	f := &youtube.Feed{ChannelID: channelID, ChannelName: channelName}
@@ -466,6 +505,7 @@ func TestSetTierKeepsPlaceInList(t *testing.T) {
 	page := "http://localhost:8080/channels/" + channelID
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, page+"/tier?tier=followed", nil)
 	req.Header.Set("Referer", page+"?after=1.a&change=restored&channel=other")
+	srv.signIn(req)
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -475,12 +515,12 @@ func TestSetTierKeepsPlaceInList(t *testing.T) {
 	}
 }
 
-func setTier(t *testing.T, srv *web.Server, id string, tier store.Tier) response {
+func setTier(t *testing.T, srv *testServer, id string, tier store.Tier) response {
 	t.Helper()
 	return do(t, srv, http.MethodPost, "/channels/"+id+"/tier", url.Values{"tier": {string(tier)}})
 }
 
-func channelTier(t *testing.T, srv *web.Server, id string) store.Tier {
+func channelTier(t *testing.T, srv *testServer, id string) store.Tier {
 	t.Helper()
 
 	c, err := srv.Store.Channel(t.Context(), id)
@@ -635,7 +675,7 @@ func TestChannelPage(t *testing.T) {
 
 func TestChannelsPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		srv := &web.Server{Store: openStore(t)}
+		srv := withOwner(t, &web.Server{Store: openStore(t)})
 
 		for i, c := range []struct {
 			name   string
@@ -699,9 +739,13 @@ func TestHealth(t *testing.T) {
 func TestPageHeaders(t *testing.T) {
 	srv := newServer(t)
 
-	for _, path := range []string{"/", "/channels", "/nope"} {
+	for _, path := range []string{"/", "/channels", "/nope", "/sign-in"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost:8080"+path, nil)
+		req.Header.Set("Sec-Fetch-Site", "none")
+		srv.signIn(req)
+
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost:8080"+path, nil))
+		srv.Handler().ServeHTTP(rec, req)
 
 		for name, want := range map[string]string{
 			"Cache-Control":           "private, no-cache",
@@ -722,7 +766,9 @@ func TestServerErrorLog(t *testing.T) {
 	srv.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 
 	get := func(ctx context.Context) {
-		srv.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:8080/", nil))
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://localhost:8080/", nil)
+		srv.signIn(req)
+		srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -806,7 +852,7 @@ func TestStylesheet(t *testing.T) {
 		return rec
 	}
 
-	m := regexp.MustCompile(`<link rel="stylesheet" href="(/static/style\.css\?v=[^"]+)">`).FindStringSubmatch(get("/", nil).Body.String())
+	m := regexp.MustCompile(`<link rel="stylesheet" href="(/static/style\.css\?v=[^"]+)">`).FindStringSubmatch(do(t, srv, http.MethodGet, "/", nil).body)
 	if m == nil {
 		t.Fatal("home page doesn't link a versioned /static/style.css")
 	}

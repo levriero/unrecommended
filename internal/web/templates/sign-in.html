@@ -1,0 +1,24 @@
+{{template "start" .}}
+<main class="sign-in">
+	<p class="brand">Unrecommended</p>
+	<h2>{{.Title}}</h2>
+	{{with .Content}}
+	<form method="post" action="/sign-in">
+		{{with .Error}}
+			<p class="error" id="error" role="alert">{{.}}</p>
+		{{end}}
+		<input type="hidden" name="next" value="{{.Next}}">
+		<input name="username" value="owner" autocomplete="username" hidden>
+		<label for="current-password">Password</label>
+		<input type="password" id="current-password" name="password" autocomplete="current-password" required autofocus{{if .Error}} aria-describedby="error"{{end}}>
+		<button class="show-password" type="button" hidden>Show password</button>
+		<button class="primary">Sign in</button>
+	</form>
+	{{end}}
+	<details>
+		<summary>Forgotten your password?</summary>
+		<p>Where the app is installed, run <code>unrecommended -reset-password</code>. It signs out every device and shows a setup code for choosing a new password. <a href="https://github.com/levriero/unrecommended#forgotten-password">Read the instructions</a></p>
+	</details>
+</main>
+</body>
+</html>
