@@ -1,6 +1,6 @@
-// Package web serves the video lists, player and channel settings to the owner,
-// who signs in with a password. Pages work without JavaScript. Only browsers
-// running JavaScript mark videos seen automatically when the watch page opens.
+// Package web serves the video lists, player and channel settings. Pages work
+// without JavaScript. Only browsers running JavaScript mark videos seen
+// automatically when the watch page opens.
 package web
 
 import (
@@ -35,11 +35,10 @@ type Server struct {
 }
 
 // Handler rejects unknown hosts with HTTP 400 and blocks state changes that
-// browsers flag as cross-origin. Only the owner's pages need a session. GET
-// /healthz returns HTTP 200 if the store can be read.
+// browsers flag as cross-origin. The owner's pages require a session.
+// GET /healthz returns HTTP 200 if the store can be read.
 //
-// The owner can sign in only if the browser sends Sec-Fetch-Site, which it does
-// over HTTPS and to its own computer. A reverse proxy must pass that header on.
+// Reverse proxies must forward Sec-Fetch-Site and Origin for sign-in.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)

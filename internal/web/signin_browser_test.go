@@ -30,10 +30,7 @@ func TestBrowserSetupSignOutAndSignIn(t *testing.T) {
 		t.Run(fmt.Sprintf("scripts=%t", scripts), func(t *testing.T) {
 			srv := &web.Server{Store: openStore(t)}
 
-			code, err := srv.Store.NewSetupCode(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			code := newSetupCode(t, srv)
 
 			b := browserForHandler(t, srv.Handler())
 			b.setScriptsDisabled(!scripts)
@@ -117,12 +114,8 @@ func TestBrowserBackAfterSignOut(t *testing.T) {
 				b.followTo(signOutButton, "/sign-in")
 				b.back()
 
-				if eval[bool](b, `!!document.querySelector("nav")`) {
-					t.Errorf("after signing out, going back shows %s", eval[string](b, `location.href`))
-				}
-
-				if got := eval[string](b, `location.pathname`); got != "/sign-in" {
-					t.Errorf("after signing out, going back leads to %s, want /sign-in", got)
+				if b.has("nav") || !b.has(currentPassword) {
+					t.Errorf("after signing out, going back shows %s, want the sign-in form", b.path())
 				}
 			})
 		}
@@ -153,6 +146,7 @@ func TestBrowserBackToFailedSignIn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := newServer(t)
 
+			handler := srv.Handler()
 			var posts atomic.Int32
 
 			b := browserForHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +154,7 @@ func TestBrowserBackToFailedSignIn(t *testing.T) {
 					posts.Add(1)
 				}
 
-				srv.Handler().ServeHTTP(w, r)
+				handler.ServeHTTP(w, r)
 			}), opts...)
 			b.open("/sign-in")
 			b.typeInto(currentPassword, "wrong password")

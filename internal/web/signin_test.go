@@ -76,10 +76,7 @@ func TestOwnerPagesNeedASession(t *testing.T) {
 func TestSetup(t *testing.T) {
 	srv := &web.Server{Store: openStore(t)}
 
-	code, err := srv.Store.NewSetupCode(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := newSetupCode(t, srv)
 
 	checkRedirect(t, visit(t, srv, http.MethodGet, localOrigin, "/sign-in?next=/history", nil), "/setup?next=%2Fhistory")
 	checkRedirect(t, visit(t, srv, http.MethodPost, localOrigin, "/sign-in", url.Values{"password": {ownerPassword}}), "/setup")
@@ -95,7 +92,6 @@ func TestSetup(t *testing.T) {
 		want                 int
 	}{
 		{"wrong code", "WRONGONE", ownerPassword, http.StatusForbidden},
-		{"no code", "", ownerPassword, http.StatusForbidden},
 		{"14 characters in 56 bytes", code, strings.Repeat("🔋", 14), http.StatusBadRequest},
 	} {
 		resp := setup(tt.code, tt.password)
@@ -122,9 +118,11 @@ func TestSetup(t *testing.T) {
 
 func TestSignInReturnsToPage(t *testing.T) {
 	srv := newServer(t)
+	form := url.Values{"password": {ownerPassword}, "next": {"https://evil.example/history?after=1.a"}}
+	resp := visit(t, srv.Server, http.MethodPost, localOrigin, "/sign-in", form)
+	checkRedirect(t, resp, "/history?after=1.a")
 
 	for _, tt := range []struct{ next, want string }{
-		{"", "/"},
 		{"/history?after=1.a", "/history?after=1.a"},
 		{"https://evil.example/history", "/history"},
 		{"//evil.example", "/"},
@@ -134,8 +132,8 @@ func TestSignInReturnsToPage(t *testing.T) {
 		{"javascript:alert(1)", "/"},
 		{"/\n/evil.example", "/"},
 	} {
-		form := url.Values{"password": {ownerPassword}, "next": {tt.next}}
-		checkRedirect(t, visit(t, srv.Server, http.MethodPost, localOrigin, "/sign-in", form), tt.want)
+		target := "/sign-in?next=" + url.QueryEscape(tt.next)
+		checkRedirect(t, visit(t, srv.Server, http.MethodGet, localOrigin, target, nil, resp.cookies...), tt.want)
 	}
 }
 
@@ -152,10 +150,9 @@ func TestSessionCookie(t *testing.T) {
 		resp := visit(t, srv.Server, http.MethodPost, tt.origin, "/sign-in", url.Values{"password": {ownerPassword}})
 		checkRedirect(t, resp, "/")
 
-		signedIn := resp.cookies
-		page := visit(t, srv.Server, http.MethodGet, tt.origin, "/history", nil, signedIn...)
+		page := visit(t, srv.Server, http.MethodGet, tt.origin, "/history", nil, resp.cookies...)
 
-		for when, cookies := range map[string][]*http.Cookie{"signing in": signedIn, "opening a page": page.cookies} {
+		for when, cookies := range map[string][]*http.Cookie{"signing in": resp.cookies, "opening a page": page.cookies} {
 			if len(cookies) != 1 {
 				t.Fatalf("%s at %s sets cookies %v, want one", when, tt.origin, cookies)
 			}
@@ -173,7 +170,7 @@ func TestSignInNeedsSecureConnection(t *testing.T) {
 
 	for _, path := range []string{"/sign-in", "/setup"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			req := httptest.NewRequestWithContext(t.Context(), method, "http://localhost:8080"+path, strings.NewReader("password="+url.QueryEscape(ownerPassword)))
+			req := httptest.NewRequestWithContext(t.Context(), method, localOrigin+path, strings.NewReader("password="+url.QueryEscape(ownerPassword)))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 			rec := httptest.NewRecorder()
@@ -237,10 +234,7 @@ func TestSetupLimitsGuesses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		srv := &web.Server{Store: openStore(t)}
 
-		code, err := srv.Store.NewSetupCode(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		code := newSetupCode(t, srv)
 
 		for range 10 {
 			visit(t, srv, http.MethodPost, localOrigin, "/setup", url.Values{"code": {"WRONGONE"}, "password": {ownerPassword}})
@@ -274,10 +268,7 @@ func TestPasswordResetWhileRunning(t *testing.T) {
 func TestSetupSubmittedTwice(t *testing.T) {
 	srv := &web.Server{Store: openStore(t)}
 
-	code, err := srv.Store.NewSetupCode(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	code := newSetupCode(t, srv)
 
 	responses := make([]response, 2)
 

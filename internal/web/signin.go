@@ -20,6 +20,7 @@ const (
 
 	attemptBurst    = 10
 	attemptInterval = 10 * time.Second
+	tooManyAttempts = "Too many attempts. Wait 10 seconds, then try again."
 
 	maxFormBytes = 64 << 10
 
@@ -71,7 +72,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 
 	if !s.attempts.allow() {
 		w.Header().Set("Retry-After", "10")
-		s.renderSignIn(w, r, http.StatusTooManyRequests, "Too many attempts. Wait 10 seconds, then try again.")
+		s.renderSignIn(w, r, http.StatusTooManyRequests, tooManyAttempts)
 
 		return
 	}
@@ -105,7 +106,7 @@ func (s *Server) hashOrGoToSetup(w http.ResponseWriter, r *http.Request) (string
 	return hash, true
 }
 
-func (s *Server) needsSetupOrGoToSignIn(w http.ResponseWriter, r *http.Request) bool {
+func (s *Server) needsSetup(w http.ResponseWriter, r *http.Request) bool {
 	_, err := s.Store.PasswordHash(r.Context())
 	if errors.Is(err, store.ErrNotFound) {
 		return true
@@ -122,13 +123,13 @@ func (s *Server) needsSetupOrGoToSignIn(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) setupForm(w http.ResponseWriter, r *http.Request) {
-	if s.needsSetupOrGoToSignIn(w, r) {
+	if s.needsSetup(w, r) {
 		s.renderSetup(w, r, http.StatusOK, "", "")
 	}
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
-	if !s.needsSetupOrGoToSignIn(w, r) {
+	if !s.needsSetup(w, r) {
 		return
 	}
 
@@ -140,7 +141,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 
 	if !s.attempts.allow() {
 		w.Header().Set("Retry-After", "10")
-		s.renderSetup(w, r, http.StatusTooManyRequests, code, "Too many attempts. Wait 10 seconds, then try again.")
+		s.renderSetup(w, r, http.StatusTooManyRequests, code, tooManyAttempts)
 
 		return
 	}
@@ -154,11 +155,10 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if errors.Is(err, store.ErrSetupCode) {
-		if !s.needsSetupOrGoToSignIn(w, r) {
-			return
+		if s.needsSetup(w, r) {
+			s.renderSetup(w, r, http.StatusForbidden, "", "That code didn't work. Restarting the app or resetting the password replaces the code.")
 		}
 
-		s.renderSetup(w, r, http.StatusForbidden, "", "That setup code is wrong. Restarting the app or resetting the password replaces the code, so use the latest one.")
 		return
 	}
 
@@ -184,9 +184,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, passwordHa
 
 	s.attempts.reset()
 
-	name := hostPrefix + sessionCookieName(r)
-	if strings.HasPrefix(r.Header.Get("Origin"), "http://") {
-		name = sessionCookieName(r)
+	name := sessionCookieName(r.Host)
+	if !strings.HasPrefix(r.Header.Get("Origin"), "http://") {
+		name = hostPrefix + name
 	}
 
 	setSessionCookie(w, name, token, int(store.SessionLifetime/time.Second))
@@ -231,9 +231,8 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 	})
 }
 
-// secureOnly keeps forms that take a password off connections that others on the
-// network can read. Browsers send Sec-Fetch-Site only over HTTPS and to their
-// own computer: https://www.w3.org/TR/fetch-metadata/#fetch-integration
+// Browsers send Sec-Fetch-Site only for potentially trustworthy URLs:
+// https://www.w3.org/TR/fetch-metadata/#fetch-integration
 func (s *Server) secureOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Sec-Fetch-Site") == "" {
@@ -267,8 +266,7 @@ func (s *Server) session(r *http.Request) (*http.Cookie, error) {
 }
 
 func sessionCookies(r *http.Request) []*http.Cookie {
-	name := sessionCookieName(r)
-
+	name := sessionCookieName(r.Host)
 	cookies := append(r.CookiesNamed(hostPrefix+name), r.CookiesNamed(name)...)
 
 	return cookies[:min(len(cookies), maxSessionCookies)]
@@ -276,8 +274,8 @@ func sessionCookies(r *http.Request) []*http.Cookie {
 
 // sessionCookieName includes the port because browsers send cookies to every
 // port of a host: https://www.rfc-editor.org/rfc/rfc6265#section-8.5
-func sessionCookieName(r *http.Request) string {
-	if _, port, err := net.SplitHostPort(r.Host); err == nil {
+func sessionCookieName(host string) string {
+	if _, port, err := net.SplitHostPort(host); err == nil {
 		return sessionCookie + "-" + port
 	}
 

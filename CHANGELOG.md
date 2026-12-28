@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Before upgrading, stop the app and back up the database. The app upgrades it on first start, after which earlier versions can't open it.
-- The app now needs a password. The first time you start this version, find the setup code in the app's log, then open the app to choose a password of at least 15 characters. Devices stay signed in for 90 days after you last use the app on them.
-- To use the app from another device, you now need HTTPS. Before upgrading, put a reverse proxy with HTTPS in front of it. `http://localhost` still works on the computer that runs the app.
+- If you use the app from another device, set up a reverse proxy with HTTPS before upgrading. `http://localhost` still works on the computer that runs the app.
+- The app now requires a password. On first start, enter the setup code from the app's log and choose a password of at least 15 characters. The app signs you out after 90 days of inactivity on each device.
 - If you forget the password, `unrecommended -reset-password` signs out every device and prints a new setup code.
 - `-dev` is gone. To reuse its port and database, set `UNRECOMMENDED_ADDR=:8081` and `UNRECOMMENDED_DB=unrecommended-dev.db`. Only the three newest videos in a new channel start unseen.
 - On Subscribed, Followed, History and channel pages, Previous page replaces First page so you can go back one page at a time.

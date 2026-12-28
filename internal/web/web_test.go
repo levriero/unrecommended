@@ -74,14 +74,14 @@ type testServer struct {
 }
 
 func (s *testServer) signIn(req *http.Request) {
-	req.AddCookie(&http.Cookie{Name: web.SessionCookieName(req), Value: s.token})
+	req.AddCookie(&http.Cookie{Name: web.SessionCookieName(req.Host), Value: s.token})
 }
 
 const ownerPassword = "correct horse battery"
 
 var ownerHash = password.Hash(ownerPassword)
 
-func withOwner(t *testing.T, srv *web.Server) *testServer {
+func newSetupCode(t *testing.T, srv *web.Server) string {
 	t.Helper()
 
 	code, err := srv.Store.NewSetupCode(t.Context())
@@ -89,7 +89,13 @@ func withOwner(t *testing.T, srv *web.Server) *testServer {
 		t.Fatal(err)
 	}
 
-	if err := srv.Store.SetPassword(t.Context(), code, ownerHash); err != nil {
+	return code
+}
+
+func withOwner(t *testing.T, srv *web.Server) *testServer {
+	t.Helper()
+
+	if err := srv.Store.SetPassword(t.Context(), newSetupCode(t, srv), ownerHash); err != nil {
 		t.Fatal(err)
 	}
 

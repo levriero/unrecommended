@@ -28,29 +28,31 @@ go run ./cmd/unrecommended
 
 ## Sign in
 
-Until you choose a password, the app writes a setup code to its log each time it starts. Only the latest code works. With Docker Compose, find it with `docker compose logs unrecommended`.
+Until you choose a password, the app logs a new setup code each time it starts. Only the latest code works. With Docker Compose, run `docker compose logs unrecommended` to find it.
 
-Open the app, then enter the code and a password of at least 15 characters. Each device stays signed in until you sign out or don't use the app on it for 90 days.
+Open the app, enter the code and choose a password of at least 15 characters. The app signs you out on each device after 90 days of inactivity.
 
 ### Forgotten password
 
-Reset the password with the command for your setup. The Docker Compose command needs the app to be running. The Go command works either way.
+Resetting the password signs out all devices and prints a new setup code. It keeps your channels and history.
+
+With Docker Compose, run this while the app is running:
 
 ```sh
 docker compose exec unrecommended /usr/local/bin/unrecommended -reset-password
 ```
 
+With Go, use the app's working directory and `UNRECOMMENDED_DB` setting. If the app is stopped, use the new code in its log when you start it again.
+
 ```sh
 go run ./cmd/unrecommended -reset-password
 ```
 
-With Go, use the same working directory and `UNRECOMMENDED_DB` as the app. The command signs out every device and prints a setup code for choosing a new password. Your channels and history stay as they are.
-
 ### HTTPS
 
-You can sign in at `http://localhost` on the computer that runs the app. From other devices you need HTTPS, because anyone on the network could read a password sent over HTTP.
+On the computer that runs the app, you can sign in at `http://localhost`. Other devices need HTTPS to keep your password private on the network.
 
-Put a reverse proxy with an HTTPS certificate in front of the app. It must pass on the `Sec-Fetch-Site` and `Origin` request headers, as proxies do by default. If you use a host name, [allow it](#custom-host-names).
+Set up a reverse proxy with an HTTPS certificate. Make sure it forwards the `Sec-Fetch-Site` and `Origin` headers. If you use a host name, [allow it](#custom-host-names).
 
 ## Custom host names
 

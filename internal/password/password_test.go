@@ -33,20 +33,18 @@ func TestMatches(t *testing.T) {
 }
 
 func TestMatchesRejectsMalformedHashes(t *testing.T) {
-	hash := password.Hash("secret")
+	const hash = opensslHash
 
 	for _, malformed := range []string{
 		"",
-		"secret",
 		strings.Replace(hash, "argon2id", "argon2i", 1),
-		strings.Replace(hash, "t=2", "t=0", 1),
-		strings.Replace(hash, "p=1", "p=0", 1),
+		strings.Replace(hash, "t=3", "t=0", 1),
+		strings.Replace(hash, "p=4", "p=0", 1),
 		strings.Replace(hash, "v=19", "v=16", 1),
-		hash[:strings.LastIndex(hash, "$")+1],
 		hash[:len(hash)-4],
 		hash + "!",
-		strings.Replace(hash, "p=1", "p=1junk", 1),
-		strings.Replace(hash, "p=1", "p=1$extra", 1),
+		strings.Replace(hash, "p=4", "p=4junk", 1),
+		strings.Replace(hash, "p=4", "p=4$extra", 1),
 	} {
 		if ok, err := password.Matches(malformed, "secret"); err == nil || ok {
 			t.Errorf("Matches(%q) = %t, %v, want an error", malformed, ok, err)

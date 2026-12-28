@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 
 	"github.com/levriero/unrecommended/internal/store"
+	"github.com/levriero/unrecommended/internal/web"
 	"github.com/levriero/unrecommended/internal/youtube"
 )
 
@@ -34,25 +36,20 @@ func newBrowser(t *testing.T, srv *testServer, extra ...chromedp.ExecAllocatorOp
 	t.Helper()
 
 	b := browserForHandler(t, srv.Handler(), extra...)
-	b.signIn(srv)
-
-	return b
-}
-
-func (b *browser) signIn(srv *testServer) {
-	b.t.Helper()
-
 	ctx, cancel := b.timeout()
 	defer cancel()
 
-	req := httptest.NewRequestWithContext(ctx, http.MethodGet, b.url, nil)
-	srv.signIn(req)
-
-	for _, c := range req.Cookies() {
-		if _, err := chromedp.Call(ctx, network.SetCookie, network.SetCookieParams{Name: c.Name, Value: c.Value, URL: b.url}); err != nil {
-			b.t.Fatal(err)
-		}
+	u, err := url.Parse(b.url)
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	cookie := network.SetCookieParams{Name: web.SessionCookieName(u.Host), Value: srv.token, URL: b.url}
+	if _, err := chromedp.Call(ctx, network.SetCookie, cookie); err != nil {
+		t.Fatal(err)
+	}
+
+	return b
 }
 
 func browserForHandler(t *testing.T, handler http.Handler, extra ...chromedp.ExecAllocatorOption) *browser {

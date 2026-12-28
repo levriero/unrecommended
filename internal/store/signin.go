@@ -126,9 +126,8 @@ func (s *Store) CreateSession(ctx context.Context, passwordHash string) (string,
 	return token, nil
 }
 
-// UseSession reports whether token belongs to a current session. Sessions end
-// [SessionLifetime] after their last recorded use, and uses are recorded at most
-// once a day.
+// UseSession reports whether token belongs to a current session and renews
+// it for [SessionLifetime] at most once a day.
 func (s *Store) UseSession(ctx context.Context, token string) (bool, error) {
 	now := time.Now()
 	hash := hashSecret(token)

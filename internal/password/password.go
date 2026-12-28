@@ -22,8 +22,7 @@ const (
 	paramsFormat = "$argon2id$v=%d$m=%d,t=%d,p=%d"
 )
 
-// Hash returns a salted hash of password that includes the settings used to
-// make it, so that [Matches] still accepts it if later versions change them.
+// Hash returns a salted hash with the settings [Matches] needs to verify it.
 func Hash(password string) string {
 	salt := make([]byte, saltSize)
 	rand.Read(salt)
