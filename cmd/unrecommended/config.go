@@ -1,26 +1,37 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
 type config struct {
-	dev          bool
 	addr         string
 	dbPath       string
 	allowedHosts []string
 }
 
-func loadConfig(dev bool) (config, error) {
-	cfg := config{addr: ":8080", dbPath: "unrecommended.db"}
-	if dev {
-		cfg = config{dev: true, addr: ":8081", dbPath: "unrecommended-dev.db"}
+func loadConfig() (config, error) {
+	const (
+		addr  = "UNRECOMMENDED_ADDR"
+		hosts = "UNRECOMMENDED_ALLOWED_HOSTS"
+	)
+
+	cfg := config{
+		addr:   cmp.Or(os.Getenv(addr), ":8080"),
+		dbPath: cmp.Or(os.Getenv("UNRECOMMENDED_DB"), "unrecommended.db"),
 	}
 
-	const hosts = "UNRECOMMENDED_ALLOWED_HOSTS"
+	if err := checkAddr(cfg.addr); err != nil {
+		return config{}, fmt.Errorf("%s: %w", addr, err)
+	}
 
 	for h := range strings.SplitSeq(os.Getenv(hosts), ",") {
 		h = strings.TrimSpace(h)
@@ -38,6 +49,23 @@ func loadConfig(dev bool) (config, error) {
 	return cfg, nil
 }
 
+func checkAddr(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+
+	if host != "" && host != "localhost" && !isAddr(host) {
+		return fmt.Errorf("%q isn't an IP address or localhost", host)
+	}
+
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return errors.New("the port must be a number from 1 to 65535")
+	}
+
+	return nil
+}
+
 func isAddr(host string) bool {
 	if inner, ok := strings.CutPrefix(host, "["); ok {
 		host, ok = strings.CutSuffix(inner, "]")
@@ -51,4 +79,17 @@ func isAddr(host string) bool {
 	return err == nil
 }
 
-func (c config) healthURL() string { return "http://127.0.0.1" + c.addr + "/healthz" }
+func (c config) healthURL() (string, error) {
+	host, port, err := net.SplitHostPort(c.addr)
+	if err != nil {
+		return "", err
+	}
+
+	if ip, err := netip.ParseAddr(host); host == "" || err == nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+
+	u := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: "/healthz"}
+
+	return u.String(), nil
+}

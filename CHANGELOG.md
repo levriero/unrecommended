@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `UNRECOMMENDED_ADDR` sets the address the app listens on, and `UNRECOMMENDED_DB` sets the database path. They replace the `-dev` option. To keep the old development setup, set `UNRECOMMENDED_ADDR=:8081` and `UNRECOMMENDED_DB=unrecommended-dev.db`.
 - On Subscribed, Followed, History and channel pages, Previous page replaces First page so you can go back one page at a time.
 
 ## v0.10.0

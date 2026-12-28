@@ -303,7 +303,7 @@ func checkSeen(t *testing.T, srv *web.Server, id string, want bool) {
 }
 
 func TestBrowserMarkSeenWithoutJavaScript(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	b.setScriptsDisabled(true)
@@ -340,8 +340,8 @@ func TestBrowserMarkSeenWithoutJavaScript(t *testing.T) {
 }
 
 func TestBrowserMarkSeenInPlace(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
+	srv := newServer(t)
+	addUnseenChannel(t, srv)
 	b := newBrowser(t, srv)
 	b.resize(390, 700)
 	b.open("/")
@@ -383,7 +383,7 @@ func TestBrowserMarkSeenInPlace(t *testing.T) {
 }
 
 func TestBrowserPages(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	ids := addVideos(t, srv, store.Followed, 30)
 	b := newBrowser(t, srv)
 
@@ -415,7 +415,7 @@ var backCases = map[string][]chromedp.ExecAllocatorOption{
 func TestBrowserBackToAddChannel(t *testing.T) {
 	for name, opts := range backCases {
 		t.Run(name, func(t *testing.T) {
-			srv := newServer(t, false)
+			srv := newServer(t)
 			ids := addVideos(t, srv, store.Followed, 3)
 			b := newBrowser(t, srv, opts...)
 
@@ -446,7 +446,7 @@ func TestBrowserBackToAddChannel(t *testing.T) {
 }
 
 func TestBrowserBackToChannelsKeepsFocus(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
@@ -462,7 +462,7 @@ func TestBrowserBackToChannelsKeepsFocus(t *testing.T) {
 }
 
 func TestBrowserMarkSeenFailure(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	b.open("/")
@@ -490,7 +490,7 @@ func TestBrowserMarkSeenFailure(t *testing.T) {
 }
 
 func TestBrowserMarkSeenRedirectedElsewhere(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	mux := http.NewServeMux()
@@ -512,7 +512,7 @@ func TestBrowserMarkSeenRedirectedElsewhere(t *testing.T) {
 }
 
 func TestBrowserOpenVideo(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
@@ -544,7 +544,7 @@ func TestBrowserOpenVideo(t *testing.T) {
 }
 
 func TestBrowserWatchLatestVideos(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
@@ -577,7 +577,7 @@ func TestBrowserWatchLatestVideos(t *testing.T) {
 }
 
 func TestBrowserReloadKeepsVideoUnseen(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
@@ -590,7 +590,7 @@ func TestBrowserReloadKeepsVideoUnseen(t *testing.T) {
 }
 
 func TestBrowserMarkUnseenWhileLoading(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
@@ -634,7 +634,7 @@ func removeButton(id string) string {
 func TestBrowserAddChannel(t *testing.T) {
 	for _, scripts := range []bool{true, false} {
 		t.Run(fmt.Sprintf("scripts=%t", scripts), func(t *testing.T) {
-			srv := newServer(t, false)
+			srv := newServer(t)
 			b := newBrowser(t, srv)
 			b.setScriptsDisabled(!scripts)
 
@@ -686,7 +686,7 @@ func TestBrowserAddChannel(t *testing.T) {
 }
 
 func TestBrowserAddChannelShowsNewestVideos(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	b := newBrowser(t, srv)
 
 	b.open("/channels")
@@ -718,7 +718,7 @@ func inView(b *browser, el string) bool {
 const undoButton = `[role="status"] button`
 
 func TestBrowserMoveAndRemoveChannelInPlace(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addVideos(t, srv, store.Subscribed, 2)
 
 	for i := range 60 {
@@ -786,7 +786,7 @@ func TestBrowserBackAfterRemovingChannel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			const otherID = "UCother"
 
-			srv := newServer(t, false)
+			srv := newServer(t)
 			addChannel(t, srv, channelURL, store.Subscribed)
 
 			if _, err := srv.Store.AddChannel(t.Context(), &youtube.Feed{ChannelID: otherID, ChannelName: "Other"}, store.Subscribed, 0); err != nil {
@@ -829,7 +829,7 @@ func TestBrowserBackAfterRemovingChannel(t *testing.T) {
 }
 
 func TestBrowserUndoFailure(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 
@@ -852,7 +852,7 @@ func TestBrowserUndoFailure(t *testing.T) {
 }
 
 func TestBrowserMoveAndRemoveChannelWithoutJavaScript(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	b.setScriptsDisabled(true)
@@ -879,7 +879,7 @@ func TestBrowserMoveAndRemoveChannelWithoutJavaScript(t *testing.T) {
 }
 
 func TestBrowserMoveAndRemoveFromChannelPage(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 	b := newBrowser(t, srv)
 	page := "/channels/" + channelID
@@ -907,8 +907,8 @@ func channelLink(id string) string {
 }
 
 func TestBrowserChannelPage(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
+	srv := newServer(t)
+	addUnseenChannel(t, srv)
 	b := newBrowser(t, srv)
 	page := "/channels/" + channelID
 
@@ -939,7 +939,7 @@ func TestBrowserChannelPage(t *testing.T) {
 }
 
 func TestBrowserChannelPageWithoutVideos(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	if _, err := srv.Store.AddChannel(t.Context(), &youtube.Feed{ChannelID: channelID, ChannelName: channelName}, store.Subscribed, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -955,7 +955,7 @@ func TestBrowserChannelPageWithoutVideos(t *testing.T) {
 }
 
 func TestBrowserNavMarksCurrentPage(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	addChannel(t, srv, channelURL, store.Subscribed)
 
 	b := newBrowser(t, srv)
@@ -981,7 +981,7 @@ func TestBrowserNavMarksCurrentPage(t *testing.T) {
 }
 
 func TestBrowserBrandLinksHome(t *testing.T) {
-	srv := newServer(t, false)
+	srv := newServer(t)
 	b := newBrowser(t, srv)
 
 	b.open("/channels")
@@ -994,8 +994,8 @@ func TestBrowserBrandLinksHome(t *testing.T) {
 }
 
 func TestBrowserPhoneWidths(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
+	srv := newServer(t)
+	addUnseenChannel(t, srv)
 
 	const longID = "UClong"
 
@@ -1058,8 +1058,8 @@ func TestBrowserPhoneWidths(t *testing.T) {
 }
 
 func TestBrowserColumns(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
+	srv := newServer(t)
+	addUnseenChannel(t, srv)
 	b := newBrowser(t, srv)
 
 	for _, tt := range []struct {
@@ -1077,8 +1077,8 @@ func TestBrowserColumns(t *testing.T) {
 }
 
 func TestBrowserMenuStaysInView(t *testing.T) {
-	srv := newServer(t, true)
-	addChannel(t, srv, channelURL, store.Subscribed)
+	srv := newServer(t)
+	addUnseenChannel(t, srv)
 	b := newBrowser(t, srv)
 
 	b.open("/")
@@ -1095,7 +1095,7 @@ func TestBrowserMenuStaysInView(t *testing.T) {
 }
 
 func TestBrowserFont(t *testing.T) {
-	b := newBrowser(t, newServer(t, false))
+	b := newBrowser(t, newServer(t))
 	b.open("/")
 	b.run(chromedp.Poll[chromedp.Void](`[...document.fonts].some(f => f.family === "Roboto" && f.status === "loaded")`))
 }

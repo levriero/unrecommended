@@ -24,6 +24,14 @@ go run ./cmd/unrecommended
 
 The app stores its database in `unrecommended.db` in the working directory.
 
+## Address and database
+
+Set `UNRECOMMENDED_ADDR` to change the address the app listens on, for example `127.0.0.1:8080` to accept connections only from the same computer. The default is `:8080`, which accepts connections from the network.
+
+Set `UNRECOMMENDED_DB` to change the database path.
+
+Docker Compose doesn't use these settings. To change the address or port, edit `ports` in [compose.yaml](compose.yaml).
+
 ## Custom host names
 
 The app accepts requests for IP addresses, `localhost` and names ending in `.localhost`. For other names, set `UNRECOMMENDED_ALLOWED_HOSTS` to a comma-separated list, for example `unrecommended.lan,tv.lan`. Leave out schemes, ports, paths and wildcards.

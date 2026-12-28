@@ -33,9 +33,6 @@ type Manager struct {
 
 	// Logger defaults to [slog.Default].
 	Logger *slog.Logger
-
-	// AllUnseen marks all videos in a new feed unseen, not just the latest three.
-	AllUnseen bool
 }
 
 // Add accepts a channel URL or @handle and stores the channel and its feed.
@@ -67,12 +64,7 @@ func (m *Manager) Add(ctx context.Context, rawURL string, tier store.Tier) (stor
 		return store.Channel{}, &FetchError{Err: err}
 	}
 
-	unseen := unseenOnAdd
-	if m.AllUnseen {
-		unseen = len(f.Videos)
-	}
-
-	c, err = m.Store.AddChannel(ctx, f, tier, unseen)
+	c, err = m.Store.AddChannel(ctx, f, tier, unseenOnAdd)
 	if err != nil {
 		return store.Channel{}, err
 	}

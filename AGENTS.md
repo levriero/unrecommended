@@ -2,7 +2,7 @@
 
 Run `mise install` to install development tools. Browser tests require Chrome.
 
-Run `go run ./cmd/unrecommended -dev` for local development. Run `mise exec -- just check` before every commit.
+Run `mise exec -- just dev` for local development at <http://localhost:8081>, or `just dev <port>` for another copy. Each port has its own database, `unrecommended-<port>.db`. Run `mise exec -- just check` before every commit.
 
 ## Development
 

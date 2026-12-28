@@ -1,8 +1,8 @@
 // Command unrecommended serves new videos from selected YouTube channels at
 // http://localhost:8080. It stores subscriptions and viewing history in
-// unrecommended.db in the working directory.
+// unrecommended.db in the working directory. UNRECOMMENDED_ADDR and
+// UNRECOMMENDED_DB change the listening address and the database path.
 //
-// With -dev, the server uses port 8081 and a separate database.
 // With -healthcheck, the command exits with status 1 unless the local
 // server returns HTTP 200 for /healthz.
 package main
@@ -28,19 +28,18 @@ import (
 )
 
 func main() {
-	dev := flag.Bool("dev", false,
-		"run a development instance on :8081 with unrecommended-dev.db, adding channels with all their videos unseen")
 	healthcheck := flag.Bool("healthcheck", false, "check that the running instance can read its database, and exit")
 
 	flag.Parse()
 
-	cfg, err := loadConfig(*dev)
+	start := run
+	if *healthcheck {
+		start = checkInstance
+	}
+
+	cfg, err := loadConfig()
 	if err == nil {
-		if *healthcheck {
-			err = checkHealth(cfg.healthURL())
-		} else {
-			err = run(cfg)
-		}
+		err = start(cfg)
 	}
 
 	if err != nil {
@@ -49,8 +48,17 @@ func main() {
 	}
 }
 
+func checkInstance(cfg config) error {
+	url, err := cfg.healthURL()
+	if err != nil {
+		return err
+	}
+
+	return checkHealth(url)
+}
+
 func checkHealth(url string) error {
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 5 * time.Second}
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {
@@ -85,7 +93,7 @@ func run(cfg config) error {
 		}
 	}()
 
-	manager := &channels.Manager{Store: st, YouTube: &youtube.Client{}, AllUnseen: cfg.dev}
+	manager := &channels.Manager{Store: st, YouTube: &youtube.Client{}}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.addr)
 	if err != nil {
@@ -115,7 +123,7 @@ func run(cfg config) error {
 			slog.Error("shutting down HTTP server", "err", err)
 		}
 	})
-	slog.Info("listening", "addr", ln.Addr().String(), "db", cfg.dbPath, "allowed_hosts", cfg.allowedHosts, "dev", cfg.dev)
+	slog.Info("listening", "addr", ln.Addr().String(), "db", cfg.dbPath, "allowed_hosts", cfg.allowedHosts)
 
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		stop()
